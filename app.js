@@ -75,7 +75,6 @@
   // Home View
   function renderHome() {
     $('parent-mode-banner').classList.toggle('hidden', !parentModeActive);
-    $('import-btn').classList.toggle('hidden', !parentModeActive);
     const profile = getActiveProfile();
     if (!profile) {
       showView('view-onboarding');
@@ -133,7 +132,7 @@
         </div>
         <div class="deck-card-actions">
           <button class="btn btn-primary btn-play" type="button" ${total === 0 ? 'disabled' : ''}>▶ Учить</button>
-          <button class="btn btn-ghost btn-edit" type="button">${parentModeActive ? '✏️ Слова' : '📖 Слова'}</button>
+          <button class="btn btn-ghost btn-edit" type="button">✏️ Слова</button>
         </div>
       `;
 
@@ -151,8 +150,8 @@
     if (!deck) return;
     const titleInput = $('deck-title-input');
     titleInput.value = deck.title;
-    titleInput.readOnly = !parentModeActive;
-    $('add-word-card').classList.toggle('hidden', !parentModeActive);
+    titleInput.readOnly = false;
+    $('add-word-card').classList.remove('hidden');
     $('delete-deck-btn').classList.toggle('hidden', !parentModeActive);
     renderDeckWords();
     showView('view-deck');
@@ -195,21 +194,19 @@
   }
 
   function createNewDeck() {
-    requireParentPin('Введите PIN-код родителя, чтобы создать новый набор.', () => {
-      const profile = getActiveProfile();
-      if (!profile) return;
-      const num = profile.decks.length + 1;
-      const deck = {
-        id: Store.uid(),
-        title: `Набор ${num}`,
-        createdAt: Date.now(),
-        words: []
-      };
-      profile.decks.unshift(deck);
-      save();
-      openDeckEditor(deck.id);
-      setTimeout(() => $('word-en-input').focus(), 100);
-    });
+    const profile = getActiveProfile();
+    if (!profile) return;
+    const num = profile.decks.length + 1;
+    const deck = {
+      id: Store.uid(),
+      title: `Набор ${num}`,
+      createdAt: Date.now(),
+      words: []
+    };
+    profile.decks.unshift(deck);
+    save();
+    openDeckEditor(deck.id);
+    setTimeout(() => $('word-en-input').focus(), 100);
   }
 
   // Trainer Flow

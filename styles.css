@@ -1007,49 +1007,6 @@ html, body {
   gap: 10px;
   font-size: 13px;
 }
-.speak-stage-box {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-}
-.mic-btn {
-  width: 100%;
-  padding: 20px 16px;
-  border-radius: 18px;
-  border: 2px solid var(--primary);
-  background: var(--primary-soft);
-  color: var(--primary-dark);
-  font-family: inherit;
-  font-size: 18px;
-  font-weight: 800;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-}
-.mic-btn.listening {
-  background: #FFE4E6;
-  border-color: var(--danger);
-  color: var(--danger);
-  animation: popIn 0.2s ease;
-}
-.mic-icon {
-  font-size: 36px;
-}
-.mic-heard {
-  font-size: 14px;
-  color: var(--text-muted);
-  min-height: 20px;
-  text-align: center;
-}
-.speak-skip-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-}
 
 /* PIN Settings & Prompt */
 .pin-settings-box {

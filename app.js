@@ -262,7 +262,7 @@
   }
 
   function updateTrainerProgress() {
-    const remaining = session.queue.length + 1;
+    const remaining = session.locked ? session.queue.length : session.queue.length + 1;
     const total = session.completedSteps + remaining;
     const pct = total > 0 ? Math.round((session.completedSteps / total) * 100) : 0;
     $('trainer-progress-fill').style.width = `${pct}%`;
@@ -272,28 +272,26 @@
 
   function renderCurrentStage() {
     const { word, stage } = session.current;
-    const totalStages = session.skipSpeaking ? 3 : 4;
     $('stage-choice').classList.add('hidden');
     $('stage-letters').classList.add('hidden');
     $('stage-type').classList.add('hidden');
-    $('stage-speak').classList.add('hidden');
 
     if (stage === 1) {
-      $('stage-badge').textContent = `Этап 1 из ${totalStages} • Выбери перевод`;
+      $('stage-badge').textContent = 'Этап 1 из 3 • Выбери перевод';
       $('prompt-main').textContent = word.en;
       $('prompt-sub').textContent = 'Выбери правильный перевод';
       $('stage-choice').classList.remove('hidden');
       speakWord(word.en);
       renderChoiceStage(word);
     } else if (stage === 2) {
-      $('stage-badge').textContent = `Этап 2 из ${totalStages} • Собери слово`;
+      $('stage-badge').textContent = 'Этап 2 из 3 • Собери слово';
       $('prompt-main').textContent = word.ru;
       $('prompt-sub').textContent = 'Нажимай на буквы по порядку';
       $('stage-letters').classList.remove('hidden');
       speakWord(word.en);
       renderLettersStage(word);
-    } else if (stage === 3) {
-      $('stage-badge').textContent = `Этап 3 из ${totalStages} • Напиши сам`;
+    } else {
+      $('stage-badge').textContent = 'Этап 3 из 3 • Напиши сам';
       $('prompt-main').textContent = word.ru;
       $('prompt-sub').textContent = 'Напиши перевод по-английски';
       $('stage-type').classList.remove('hidden');
@@ -302,16 +300,6 @@
       input.value = '';
       input.disabled = false;
       setTimeout(() => input.focus(), 80);
-    } else {
-      $('stage-badge').textContent = 'Этап 4 из 4 • Скажи по-английски';
-      $('prompt-main').textContent = word.ru;
-      $('prompt-sub').textContent = 'Нажми на микрофон и произнеси слово';
-      $('stage-speak').classList.remove('hidden');
-      $('mic-btn').classList.remove('listening');
-      $('mic-btn-label').textContent = Trainer.supportsSpeechRecognition()
-        ? 'Нажми и скажи'
-        : 'Микрофон не поддерживается здесь';
-      $('mic-heard').textContent = '';
     }
   }
 
@@ -342,7 +330,7 @@
   }
 
   function renderLettersStage(word) {
-    letterTarget = word.en.trim();
+    letterTarget = word.en.trim().replace(/\s+/g, ' ');
     const nonSpace = [];
     for (let i = 0; i < letterTarget.length; i++) {
       if (letterTarget[i] !== ' ') {
@@ -430,8 +418,7 @@
       profile.stars = (profile.stars || 0) + 1;
       Trainer.playTone('success');
 
-      const maxStage = session.skipSpeaking ? 3 : 4;
-      if (stage < maxStage) {
+      if (stage < 3) {
         const insertAt = Math.min(session.queue.length, 2);
         session.queue.splice(insertAt, 0, { word, stage: stage + 1 });
         textEl.textContent = '✨ Верно! +1 ⭐';
@@ -1124,6 +1111,7 @@
 
     // Trainer exit: NO PIN required
     $('exit-trainer-btn').addEventListener('click', () => {
+      session = null;
       renderHome();
       showView('view-home');
     });
@@ -1179,45 +1167,6 @@
     });
 
     $('next-step-btn').addEventListener('click', nextExercise);
-
-    // Stage 4: Speaking
-    $('mic-btn').addEventListener('click', () => {
-      if (!session || session.locked || !session.current) return;
-      const word = session.current.word;
-      $('mic-btn').classList.add('listening');
-      $('mic-btn-label').textContent = 'Слушаю...';
-      $('mic-heard').textContent = '';
-
-      Trainer.listenEnglish(
-        (alts) => {
-          $('mic-btn').classList.remove('listening');
-          $('mic-btn-label').textContent = 'Нажми и скажи';
-          const target = Trainer.normalizeAnswer(word.en);
-          const matched = alts.some((a) => Trainer.normalizeAnswer(a) === target);
-          $('mic-heard').textContent = alts[0] ? `Услышано: «${alts[0]}»` : '';
-          handleAnswer(matched, word.en);
-        },
-        (err) => {
-          $('mic-btn').classList.remove('listening');
-          $('mic-btn-label').textContent = 'Нажми и скажи';
-          $('mic-heard').textContent = `Не удалось распознать (${err}). Попробуй ещё или пропусти.`;
-        }
-      );
-    });
-
-    $('skip-speak-one-btn').addEventListener('click', () => {
-      if (!session || session.locked) return;
-      session.completedSteps++;
-      nextExercise();
-    });
-
-    $('skip-speak-all-btn').addEventListener('click', () => {
-      if (!session || session.locked) return;
-      session.skipSpeaking = true;
-      session.completedSteps++;
-      session.queue = session.queue.filter((item) => item.stage !== 4);
-      nextExercise();
-    });
     $('repeat-session-btn').addEventListener('click', () => {
       if (currentDeckId === '__all__') {
         startAllDecksTraining();

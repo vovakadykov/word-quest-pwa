@@ -152,6 +152,7 @@
       attempts: 0,
       correctAttempts: 0,
       earnedStars: 0,
+      skipSpeaking: false,
       locked: false
     };
   }
@@ -182,7 +183,87 @@
   }
 
   function normalizeAnswer(str) {
-    return str.trim().replace(/\s+/g, ' ').toLowerCase();
+    return str.trim().replace(/[.,!?;:'"()-]/g, '').replace(/\s+/g, ' ').toLowerCase();
+  }
+
+  function phoneticKey(str) {
+    return normalizeAnswer(str)
+      .replace(/ph/g, 'f')
+      .replace(/th/g, 's')
+      .replace(/ck/g, 'k')
+      .replace(/qu/g, 'kw')
+      .replace(/c/g, 'k')
+      .replace(/v/g, 'w')
+      .replace(/ee|ea|ie|y/g, 'i')
+      .replace(/oo/g, 'u')
+      .replace(/ae|ai|ay|ei/g, 'e')
+      .replace(/ou|ow/g, 'o')
+      .replace(/(.)\1+/g, '$1');
+  }
+
+  function levenshtein(a, b) {
+    const dp = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+    for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+    for (let i = 1; i <= a.length; i++) {
+      for (let j = 1; j <= b.length; j++) {
+        dp[i][j] = a[i - 1] === b[j - 1]
+          ? dp[i - 1][j - 1]
+          : 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]);
+      }
+    }
+    return dp[a.length][b.length];
+  }
+
+  function isSpokenMatch(alternatives, targetRaw) {
+    const target = normalizeAnswer(targetRaw);
+    const targetPhon = phoneticKey(target);
+    for (const alt of alternatives) {
+      const spoken = normalizeAnswer(alt);
+      if (!spoken) continue;
+      if (spoken === target) return true;
+      if (spoken.split(' ').includes(target)) return true;
+      const spokenPhon = phoneticKey(spoken);
+      if (spokenPhon === targetPhon) return true;
+      const maxLen = Math.max(spoken.length, target.length);
+      if (maxLen > 0 && 1 - levenshtein(spoken, target) / maxLen >= 0.65) return true;
+      const maxPhonLen = Math.max(spokenPhon.length, targetPhon.length);
+      if (maxPhonLen >= 3 && levenshtein(spokenPhon, targetPhon) <= 1) return true;
+    }
+    return false;
+  }
+
+  function supportsSpeechRecognition() {
+    return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  }
+
+  function listenEnglish(onResult, onError) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      onError('Распознавание речи не поддерживается в этом браузере');
+      return null;
+    }
+    const rec = new SR();
+    rec.lang = 'en-US';
+    rec.interimResults = false;
+    rec.maxAlternatives = 5;
+    rec.onresult = (e) => {
+      const alts = [];
+      if (e.results && e.results[0]) {
+        for (let i = 0; i < e.results[0].length; i++) {
+          alts.push(e.results[0][i].transcript);
+        }
+      }
+      onResult(alts);
+    };
+    rec.onerror = (e) => {
+      onError(e.error || 'Ошибка микрофона');
+    };
+    try {
+      rec.start();
+    } catch (err) {
+      onError('Не удалось запустить микрофон');
+    }
+    return rec;
   }
 
   global.WQTrainer = {
@@ -193,6 +274,9 @@
     launchConfetti,
     createSession,
     buildChoiceOptions,
-    normalizeAnswer
+    normalizeAnswer,
+    isSpokenMatch,
+    supportsSpeechRecognition,
+    listenEnglish
   };
 })(window);

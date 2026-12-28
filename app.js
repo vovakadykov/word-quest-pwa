@@ -9,6 +9,15 @@
   let onboardingAvatar = '🦁';
   let pendingIncomingDeck = null;
   let pendingPinCallback = null;
+  let calYear = new Date().getFullYear();
+  let calMonth = new Date().getMonth();
+
+  function speakWord(text) {
+    Trainer.speak(text, {
+      voiceName: state.voiceName || '',
+      rate: typeof state.speechRate === 'number' ? state.speechRate : 0.9
+    });
+  }
 
   // Letters stage state
   let letterTarget = '';
@@ -74,10 +83,11 @@
     const streakDays = profile.dailyStreak || 0;
     const streakBanner = $('streak-banner');
     streakBanner.classList.toggle('done-today', doneToday);
-    $('streak-title').textContent = `Ударный режим: ${streakDays} ${pluralDays(streakDays)}`;
+    const freezeInfo = (profile.streakFreezes || 0) > 0 ? ` • ❄️ ${profile.streakFreezes}` : '';
+    $('streak-title').textContent = `Ударный режим: ${streakDays} ${pluralDays(streakDays)}${freezeInfo}`;
     $('streak-sub').textContent = doneToday
-      ? 'Отлично! Сегодняшняя цель выполнена — серия сохранена!'
-      : 'Пройди тренировку сегодня, чтобы сохранить ударный режим!';
+      ? 'Сегодняшняя цель выполнена! Нажми, чтобы открыть календарь'
+      : 'Пройди тренировку сегодня! Нажми для календаря и заморозок';
 
     // Train all decks button
     const totalWords = profile.decks.reduce((acc, d) => acc + d.words.length, 0);
@@ -163,7 +173,7 @@
         <button class="icon-btn del-word-btn" type="button" aria-label="Удалить">✕</button>
       `;
 
-      row.querySelector('.speak-word-btn').addEventListener('click', () => Trainer.speak(word.en));
+      row.querySelector('.speak-word-btn').addEventListener('click', () => speakWord(word.en));
       row.querySelector('.del-word-btn').addEventListener('click', () => {
         deck.words = deck.words.filter((w) => w.id !== word.id);
         save();
@@ -258,21 +268,21 @@
       $('prompt-main').textContent = word.en;
       $('prompt-sub').textContent = 'Выбери правильный перевод';
       $('stage-choice').classList.remove('hidden');
-      Trainer.speak(word.en);
+      speakWord(word.en);
       renderChoiceStage(word);
     } else if (stage === 2) {
       $('stage-badge').textContent = 'Этап 2 из 3 • Собери слово';
       $('prompt-main').textContent = word.ru;
       $('prompt-sub').textContent = 'Нажимай на буквы по порядку';
       $('stage-letters').classList.remove('hidden');
-      Trainer.speak(word.en);
+      speakWord(word.en);
       renderLettersStage(word);
     } else {
       $('stage-badge').textContent = 'Этап 3 из 3 • Напиши сам';
       $('prompt-main').textContent = word.ru;
       $('prompt-sub').textContent = 'Напиши перевод по-английски';
       $('stage-type').classList.remove('hidden');
-      Trainer.speak(word.en);
+      speakWord(word.en);
       const input = $('type-input');
       input.value = '';
       input.disabled = false;
@@ -407,7 +417,7 @@
     } else {
       session.combo = 0;
       Trainer.playTone('wrong');
-      Trainer.speak(word.en);
+      speakWord(word.en);
       const insertAt = Math.min(session.queue.length, 2);
       session.queue.splice(insertAt, 0, { word, stage });
       textEl.textContent = `Правильно: «${correctText}» — повторим чуть позже!`;
@@ -420,7 +430,7 @@
 
   function finishSession() {
     const profile = getActiveProfile();
-    const streakUpdated = profile ? Store.recordDailyStreak(profile) : false;
+    const res = profile ? Store.recordDailyStreak(profile) : { streakUpdated: false, freezeAwarded: false };
     save();
 
     $('exercise-card').classList.add('hidden');
@@ -429,11 +439,102 @@
     const accuracy = session.attempts > 0 ? Math.round((session.correctAttempts / session.attempts) * 100) : 100;
     $('complete-stars').textContent = `+${session.earnedStars}`;
     $('complete-accuracy').textContent = `${accuracy}%`;
-    $('complete-summary').textContent = streakUpdated
-      ? `Набор «${session.deck.title}» пройден! 🔥 Ударный режим: ${profile.dailyStreak} ${pluralDays(profile.dailyStreak)}!`
-      : `Набор «${session.deck.title}» пройден!`;
+    let summary = `Набор «${session.deck.title}» пройден!`;
+    if (res.streakUpdated) {
+      summary += ` 🔥 Ударный режим: ${profile.dailyStreak} ${pluralDays(profile.dailyStreak)}!`;
+    }
+    if (res.freezeAwarded) {
+      summary += ' ❄️ Получена заморозка серии!';
+    }
+    $('complete-summary').textContent = summary;
     Trainer.launchConfetti($('confetti-canvas'));
     Trainer.playTone('success');
+  }
+
+  // Streak Calendar Modal
+  function openStreakModal() {
+    const now = new Date();
+    calYear = now.getFullYear();
+    calMonth = now.getMonth();
+    renderStreakCalendar();
+    $('modal-streak').classList.remove('hidden');
+  }
+
+  function renderStreakCalendar() {
+    const profile = getActiveProfile();
+    if (!profile) return;
+    Store.checkDailyStreak(profile);
+    $('modal-streak-days').textContent = profile.dailyStreak || 0;
+    $('modal-freeze-count').textContent = profile.streakFreezes || 0;
+
+    const months = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+    $('cal-month-label').textContent = `${months[calMonth]} ${calYear}`;
+
+    const grid = $('streak-calendar-grid');
+    grid.innerHTML = '';
+
+    const firstDay = new Date(calYear, calMonth, 1);
+    const startOffset = (firstDay.getDay() + 6) % 7; // Mon=0 .. Sun=6
+    const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+    const todayStr = Store.getLocalDateStr(0);
+    const activeSet = new Set(profile.activeDates || []);
+    const frozenSet = new Set(profile.frozenDates || []);
+
+    for (let i = 0; i < startOffset; i++) {
+      const empty = document.createElement('div');
+      empty.className = 'cal-day empty';
+      grid.appendChild(empty);
+    }
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const ds = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const cell = document.createElement('div');
+      cell.className = 'cal-day';
+      if (ds === todayStr) cell.classList.add('today');
+      if (activeSet.has(ds)) {
+        cell.classList.add('active-day');
+        cell.textContent = '🔥';
+        cell.title = `${d}: тренировка пройдена`;
+      } else if (frozenSet.has(ds)) {
+        cell.classList.add('frozen-day');
+        cell.textContent = '❄️';
+        cell.title = `${d}: сработала заморозка`;
+      } else {
+        cell.textContent = d;
+      }
+      grid.appendChild(cell);
+    }
+  }
+
+  // Settings (Voice) Modal
+  function populateVoiceSelect() {
+    const select = $('voice-select');
+    if (!select) return;
+    const voices = Trainer.getEnglishVoices();
+    select.innerHTML = '';
+
+    const autoOpt = document.createElement('option');
+    autoOpt.value = '';
+    autoOpt.textContent = voices.length > 0
+      ? `Авто (лучший: ${voices[0].name})`
+      : 'Авто (системный голос)';
+    select.appendChild(autoOpt);
+
+    voices.forEach((v) => {
+      const opt = document.createElement('option');
+      opt.value = v.name;
+      opt.textContent = `${v.name} (${v.lang})`;
+      if (state.voiceName === v.name) opt.selected = true;
+      select.appendChild(opt);
+    });
+  }
+
+  function openSettingsModal() {
+    populateVoiceSelect();
+    const rate = typeof state.speechRate === 'number' ? state.speechRate : 0.9;
+    $('speech-rate-range').value = rate;
+    $('speech-rate-val').textContent = `${rate}x`;
+    $('modal-settings').classList.remove('hidden');
   }
 
   // Parent PIN Protection
@@ -711,7 +812,41 @@
     });
 
     $('reminder-btn').addEventListener('click', openRemindersModal);
-    $('streak-remind-btn').addEventListener('click', openRemindersModal);
+    $('streak-remind-btn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      openRemindersModal();
+    });
+    $('header-streak-pill').addEventListener('click', openStreakModal);
+    $('streak-banner').addEventListener('click', openStreakModal);
+    $('settings-btn').addEventListener('click', openSettingsModal);
+
+    $('cal-prev-btn').addEventListener('click', () => {
+      calMonth--;
+      if (calMonth < 0) { calMonth = 11; calYear--; }
+      renderStreakCalendar();
+    });
+    $('cal-next-btn').addEventListener('click', () => {
+      calMonth++;
+      if (calMonth > 11) { calMonth = 0; calYear++; }
+      renderStreakCalendar();
+    });
+
+    $('voice-select').addEventListener('change', (e) => {
+      state.voiceName = e.target.value;
+      save();
+    });
+    $('speech-rate-range').addEventListener('input', (e) => {
+      const val = parseFloat(e.target.value);
+      state.speechRate = val;
+      $('speech-rate-val').textContent = `${val}x`;
+      save();
+    });
+    $('test-voice-btn').addEventListener('click', () => {
+      speakWord("Hello! Let's learn English words together!");
+    });
+    if ('speechSynthesis' in window && typeof window.speechSynthesis.onvoiceschanged !== 'undefined') {
+      window.speechSynthesis.onvoiceschanged = populateVoiceSelect;
+    }
 
     $('train-all-btn').addEventListener('click', startAllDecksTraining);
     $('new-deck-btn').addEventListener('click', createNewDeck);
@@ -817,7 +952,7 @@
 
     $('speak-btn').addEventListener('click', () => {
       if (session && session.current) {
-        Trainer.speak(session.current.word.en);
+        speakWord(session.current.word.en);
       }
     });
 

@@ -42,16 +42,48 @@
     } catch (e) {}
   }
 
-  function speak(text) {
+  function scoreVoice(v) {
+    let score = 0;
+    const name = (v.name || '').toLowerCase();
+    if (v.lang === 'en-US') score += 20;
+    else if (v.lang === 'en-GB') score += 15;
+    if (name.includes('premium')) score += 100;
+    if (name.includes('enhanced')) score += 80;
+    if (name.includes('natural')) score += 75;
+    if (name.includes('siri')) score += 60;
+    if (name.includes('google')) score += 50;
+    if (name.includes('samantha') || name.includes('ava') || name.includes('zoe') || name.includes('daniel')) score += 30;
+    if (v.localService) score += 5;
+    return score;
+  }
+
+  function getEnglishVoices() {
+    if (!('speechSynthesis' in window)) return [];
+    const voices = window.speechSynthesis.getVoices() || [];
+    return voices
+      .filter((v) => v.lang && v.lang.toLowerCase().startsWith('en'))
+      .sort((a, b) => scoreVoice(b) - scoreVoice(a));
+  }
+
+  function speak(text, options = {}) {
     try {
       if (!('speechSynthesis' in window)) return;
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = 'en-US';
-      utter.rate = 0.9;
-      const voices = window.speechSynthesis.getVoices();
-      const enVoice = voices.find((v) => v.lang === 'en-US') || voices.find((v) => v.lang.startsWith('en'));
-      if (enVoice) utter.voice = enVoice;
+      utter.rate = typeof options.rate === 'number' ? options.rate : 0.9;
+      const enVoices = getEnglishVoices();
+      let chosen = null;
+      if (options.voiceName) {
+        chosen = enVoices.find((v) => v.name === options.voiceName) || null;
+      }
+      if (!chosen && enVoices.length > 0) {
+        chosen = enVoices[0];
+      }
+      if (chosen) {
+        utter.voice = chosen;
+        utter.lang = chosen.lang;
+      }
       window.speechSynthesis.speak(utter);
     } catch (e) {}
   }
@@ -154,6 +186,7 @@
   }
 
   global.WQTrainer = {
+    getEnglishVoices,
     speak,
     playTone,
     shuffle,

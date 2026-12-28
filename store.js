@@ -11,8 +11,8 @@
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   }
 
-  function getLocalDateStr(offsetDays = 0) {
-    const d = new Date();
+  function getLocalDateStr(offsetDays = 0, baseDate = null) {
+    const d = baseDate ? new Date(baseDate.getTime()) : new Date();
     d.setDate(d.getDate() + offsetDays);
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -20,35 +20,100 @@
     return `${y}-${m}-${day}`;
   }
 
-  function checkDailyStreak(profile) {
-    if (typeof profile.dailyStreak !== 'number') {
-      profile.dailyStreak = 0;
+  function parseLocalDateStr(str) {
+    const [y, m, d] = str.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }
+
+  function ensureStreakFields(profile) {
+    if (typeof profile.dailyStreak !== 'number') profile.dailyStreak = 0;
+    if (typeof profile.streakFreezes !== 'number') profile.streakFreezes = 0;
+    if (typeof profile.lastFreezeAwardStreak !== 'number') profile.lastFreezeAwardStreak = 0;
+    if (!Array.isArray(profile.activeDates)) {
+      profile.activeDates = profile.lastActiveDate ? [profile.lastActiveDate] : [];
     }
-    if (!profile.lastActiveDate) {
-      profile.dailyStreak = 0;
+    if (!Array.isArray(profile.frozenDates)) profile.frozenDates = [];
+  }
+
+  function checkDailyStreak(profile) {
+    ensureStreakFields(profile);
+    if (!profile.lastActiveDate || profile.dailyStreak === 0) {
       return;
     }
+
     const today = getLocalDateStr(0);
     const yesterday = getLocalDateStr(-1);
-    if (profile.lastActiveDate !== today && profile.lastActiveDate !== yesterday) {
+
+    if (profile.lastActiveDate === today || profile.lastActiveDate === yesterday) {
+      return;
+    }
+
+    // Walk missed days between lastActiveDate + 1 and yesterday
+    const start = parseLocalDateStr(profile.lastActiveDate);
+    const yestDate = parseLocalDateStr(yesterday);
+    let cursor = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1);
+
+    // Safety cap of 60 days
+    let steps = 0;
+    while (cursor <= yestDate && steps < 60) {
+      steps++;
+      const ds = getLocalDateStr(0, cursor);
+      const covered = profile.activeDates.includes(ds) || profile.frozenDates.includes(ds);
+      if (!covered) {
+        if (profile.streakFreezes > 0) {
+          profile.streakFreezes -= 1;
+          profile.frozenDates.push(ds);
+        } else {
+          profile.dailyStreak = 0;
+          return;
+        }
+      }
+      cursor.setDate(cursor.getDate() + 1);
+    }
+
+    if (steps >= 60) {
       profile.dailyStreak = 0;
     }
   }
 
   function recordDailyStreak(profile) {
-    const today = getLocalDateStr(0);
-    const yesterday = getLocalDateStr(-1);
+    ensureStreakFields(profile);
     checkDailyStreak(profile);
-    if (profile.lastActiveDate === today) {
-      return false; // already counted today
+
+    const today = getLocalDateStr(0);
+    if (!profile.activeDates.includes(today)) {
+      profile.activeDates.push(today);
     }
-    if (profile.lastActiveDate === yesterday) {
-      profile.dailyStreak = (profile.dailyStreak || 0) + 1;
+
+    if (profile.lastActiveDate === today) {
+      return { streakUpdated: false, freezeAwarded: false };
+    }
+
+    const yesterday = getLocalDateStr(-1);
+    const hadStreakAlive =
+      profile.dailyStreak > 0 &&
+      (profile.lastActiveDate === yesterday || profile.frozenDates.includes(yesterday));
+
+    if (hadStreakAlive) {
+      profile.dailyStreak += 1;
     } else {
       profile.dailyStreak = 1;
     }
+
     profile.lastActiveDate = today;
-    return true;
+
+    let freezeAwarded = false;
+    if (
+      profile.dailyStreak > 0 &&
+      profile.dailyStreak % 7 === 0 &&
+      profile.lastFreezeAwardStreak !== profile.dailyStreak
+    ) {
+      profile.streakFreezes = Math.min(3, (profile.streakFreezes || 0) + 1);
+      profile.lastFreezeAwardStreak = profile.dailyStreak;
+      freezeAwarded = true;
+    }
+
+    return { streakUpdated: true, freezeAwarded };
   }
 
   function isDoneToday(profile) {
@@ -62,6 +127,8 @@
       parentPin: null,
       reminderTime: '18:00',
       notificationsEnabled: false,
+      voiceName: '',
+      speechRate: 0.9,
       defaultsCleaned: true,
       profiles: []
     };
@@ -72,26 +139,19 @@
       return createDefaultState();
     }
 
-    // One-time cleanup: remove untouched default profiles if user added their own
     if (!parsed.defaultsCleaned) {
       const defaultNames = ['Старший (10 лет)', 'Младший (7 лет)'];
-      const hasCustom = parsed.profiles.some((p) => !defaultNames.includes(p.name));
-      if (hasCustom) {
-        parsed.profiles = parsed.profiles.filter(
-          (p) => !(defaultNames.includes(p.name) && (p.stars || 0) === 0)
-        );
-      } else {
-        // Even if no custom profile yet, remove untouched defaults so user starts clean
-        parsed.profiles = parsed.profiles.filter(
-          (p) => !(defaultNames.includes(p.name) && (p.stars || 0) === 0)
-        );
-      }
+      parsed.profiles = parsed.profiles.filter(
+        (p) => !(defaultNames.includes(p.name) && (p.stars || 0) === 0)
+      );
       parsed.defaultsCleaned = true;
     }
 
     if (typeof parsed.parentPin === 'undefined') parsed.parentPin = null;
     if (!parsed.reminderTime) parsed.reminderTime = '18:00';
     if (typeof parsed.notificationsEnabled !== 'boolean') parsed.notificationsEnabled = false;
+    if (typeof parsed.voiceName !== 'string') parsed.voiceName = '';
+    if (typeof parsed.speechRate !== 'number') parsed.speechRate = 0.9;
 
     parsed.profiles.forEach((p) => {
       if (!Array.isArray(p.decks)) p.decks = [];

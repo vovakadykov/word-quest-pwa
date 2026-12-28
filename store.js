@@ -11,57 +11,102 @@
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   }
 
+  function getLocalDateStr(offsetDays = 0) {
+    const d = new Date();
+    d.setDate(d.getDate() + offsetDays);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function checkDailyStreak(profile) {
+    if (typeof profile.dailyStreak !== 'number') {
+      profile.dailyStreak = 0;
+    }
+    if (!profile.lastActiveDate) {
+      profile.dailyStreak = 0;
+      return;
+    }
+    const today = getLocalDateStr(0);
+    const yesterday = getLocalDateStr(-1);
+    if (profile.lastActiveDate !== today && profile.lastActiveDate !== yesterday) {
+      profile.dailyStreak = 0;
+    }
+  }
+
+  function recordDailyStreak(profile) {
+    const today = getLocalDateStr(0);
+    const yesterday = getLocalDateStr(-1);
+    checkDailyStreak(profile);
+    if (profile.lastActiveDate === today) {
+      return false; // already counted today
+    }
+    if (profile.lastActiveDate === yesterday) {
+      profile.dailyStreak = (profile.dailyStreak || 0) + 1;
+    } else {
+      profile.dailyStreak = 1;
+    }
+    profile.lastActiveDate = today;
+    return true;
+  }
+
+  function isDoneToday(profile) {
+    return profile && profile.lastActiveDate === getLocalDateStr(0);
+  }
+
   function createDefaultState() {
-    const p1Id = uid();
-    const p2Id = uid();
     return {
-      activeProfileId: p1Id,
+      activeProfileId: null,
       installDismissed: false,
-      profiles: [
-        {
-          id: p1Id,
-          name: 'Старший (10 лет)',
-          avatar: '🦁',
-          stars: 0,
-          streak: 0,
-          decks: [
-            {
-              id: uid(),
-              title: 'Неделя 1: Школа и вещи',
-              createdAt: Date.now(),
-              words: [
-                { id: uid(), en: 'pencil', ru: 'карандаш', mastered: false },
-                { id: uid(), en: 'notebook', ru: 'тетрадь', mastered: false },
-                { id: uid(), en: 'backpack', ru: 'рюкзак', mastered: false },
-                { id: uid(), en: 'teacher', ru: 'учитель', mastered: false },
-                { id: uid(), en: 'window', ru: 'окно', mastered: false }
-              ]
-            }
-          ]
-        },
-        {
-          id: p2Id,
-          name: 'Младший (7 лет)',
-          avatar: '🦄',
-          stars: 0,
-          streak: 0,
-          decks: [
-            {
-              id: uid(),
-              title: 'Неделя 1: Животные',
-              createdAt: Date.now(),
-              words: [
-                { id: uid(), en: 'cat', ru: 'кот', mastered: false },
-                { id: uid(), en: 'dog', ru: 'собака', mastered: false },
-                { id: uid(), en: 'frog', ru: 'лягушка', mastered: false },
-                { id: uid(), en: 'bird', ru: 'птица', mastered: false },
-                { id: uid(), en: 'fish', ru: 'рыба', mastered: false }
-              ]
-            }
-          ]
-        }
-      ]
+      parentPin: null,
+      reminderTime: '18:00',
+      notificationsEnabled: false,
+      defaultsCleaned: true,
+      profiles: []
     };
+  }
+
+  function migrateState(parsed) {
+    if (!parsed || !Array.isArray(parsed.profiles)) {
+      return createDefaultState();
+    }
+
+    // One-time cleanup: remove untouched default profiles if user added their own
+    if (!parsed.defaultsCleaned) {
+      const defaultNames = ['Старший (10 лет)', 'Младший (7 лет)'];
+      const hasCustom = parsed.profiles.some((p) => !defaultNames.includes(p.name));
+      if (hasCustom) {
+        parsed.profiles = parsed.profiles.filter(
+          (p) => !(defaultNames.includes(p.name) && (p.stars || 0) === 0)
+        );
+      } else {
+        // Even if no custom profile yet, remove untouched defaults so user starts clean
+        parsed.profiles = parsed.profiles.filter(
+          (p) => !(defaultNames.includes(p.name) && (p.stars || 0) === 0)
+        );
+      }
+      parsed.defaultsCleaned = true;
+    }
+
+    if (typeof parsed.parentPin === 'undefined') parsed.parentPin = null;
+    if (!parsed.reminderTime) parsed.reminderTime = '18:00';
+    if (typeof parsed.notificationsEnabled !== 'boolean') parsed.notificationsEnabled = false;
+
+    parsed.profiles.forEach((p) => {
+      if (!Array.isArray(p.decks)) p.decks = [];
+      if (typeof p.stars !== 'number') p.stars = 0;
+      checkDailyStreak(p);
+    });
+
+    if (parsed.profiles.length > 0) {
+      const exists = parsed.profiles.some((p) => p.id === parsed.activeProfileId);
+      if (!exists) parsed.activeProfileId = parsed.profiles[0].id;
+    } else {
+      parsed.activeProfileId = null;
+    }
+
+    return parsed;
   }
 
   function loadState() {
@@ -73,12 +118,9 @@
         return fresh;
       }
       const parsed = JSON.parse(raw);
-      if (!parsed || !Array.isArray(parsed.profiles) || parsed.profiles.length === 0) {
-        const fresh = createDefaultState();
-        saveState(fresh);
-        return fresh;
-      }
-      return parsed;
+      const migrated = migrateState(parsed);
+      saveState(migrated);
+      return migrated;
     } catch (e) {
       return createDefaultState();
     }
@@ -140,7 +182,6 @@
     for (const rawLine of lines) {
       const line = rawLine.trim();
       if (!line) continue;
-      // Split by " - ", " — ", " – ", "=", ":", or tab
       const match = line.match(/^(.+?)\s*(?:\t|—|–|-|=|:)\s*(.+)$/);
       if (match) {
         const en = match[1].trim();
@@ -156,6 +197,10 @@
   global.WQStore = {
     uid,
     FALLBACK_TRANSLATIONS,
+    getLocalDateStr,
+    checkDailyStreak,
+    recordDailyStreak,
+    isDoneToday,
     loadState,
     saveState,
     encodeDeckForUrl,

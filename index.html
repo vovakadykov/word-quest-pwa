@@ -27,7 +27,8 @@
       </button>
 
       <div class="stats-pills">
-        <div class="stat-pill stat-streak" title="Серия без ошибок">
+        <button id="reminder-btn" class="stat-pill stat-bell" type="button" title="Напоминания">🔔</button>
+        <div id="header-streak-pill" class="stat-pill stat-streak" title="Ударный режим (дней подряд)">
           <span>🔥</span>
           <span id="header-streak">0</span>
         </div>
@@ -38,6 +39,27 @@
       </div>
     </header>
 
+    <!-- VIEW 0: Onboarding (when no profiles exist yet) -->
+    <main id="view-onboarding" class="view">
+      <div class="card onboarding-card">
+        <div class="empty-emoji">👋</div>
+        <h1>Добро пожаловать в WordQuest!</h1>
+        <p class="modal-desc">Создай профиль для ребёнка, чтобы копить звёздочки и держать ударный режим.</p>
+        <form id="onboarding-form" class="add-profile-form" style="border-top:none;padding-top:0">
+          <div class="avatar-picker" id="onboarding-avatar-picker">
+            <button type="button" class="avatar-opt selected" data-avatar="🦁">🦁</button>
+            <button type="button" class="avatar-opt" data-avatar="🦄">🦄</button>
+            <button type="button" class="avatar-opt" data-avatar="🦊">🦊</button>
+            <button type="button" class="avatar-opt" data-avatar="🐼">🐼</button>
+            <button type="button" class="avatar-opt" data-avatar="🚀">🚀</button>
+            <button type="button" class="avatar-opt" data-avatar="🦖">🦖</button>
+          </div>
+          <input id="onboarding-name" class="input" type="text" placeholder="Имя ребёнка (например: Аня)" maxlength="20" required />
+          <button class="btn btn-primary btn-block btn-lg" type="submit">Начать →</button>
+        </form>
+      </div>
+    </main>
+
     <!-- VIEW 1: Home / Decks -->
     <main id="view-home" class="view active">
       <div id="ios-install-banner" class="install-banner hidden">
@@ -47,6 +69,24 @@
         </div>
         <button id="dismiss-install-btn" class="icon-btn" type="button" aria-label="Скрыть">✕</button>
       </div>
+
+      <!-- Daily Streak Card -->
+      <div id="streak-banner" class="streak-card">
+        <div class="streak-card-left">
+          <span class="streak-fire">🔥</span>
+          <div>
+            <div id="streak-title" class="streak-title">Ударный режим: 0 дн.</div>
+            <div id="streak-sub" class="streak-sub">Пройди тренировку сегодня, чтобы не потерять серию!</div>
+          </div>
+        </div>
+        <button id="streak-remind-btn" class="btn btn-ghost btn-sm" type="button">🔔</button>
+      </div>
+
+      <!-- Train All Decks CTA -->
+      <button id="train-all-btn" class="btn btn-all-decks btn-block hidden" type="button">
+        <span>⚡ Тренировать все наборы сразу</span>
+        <span id="train-all-count" class="all-count-pill">0</span>
+      </button>
 
       <section class="section-head">
         <h1>Мои наборы слов</h1>
@@ -252,6 +292,56 @@
           <button class="btn btn-primary" type="submit">Добавить</button>
         </div>
       </form>
+      <div class="pin-settings-box">
+        <div class="pin-settings-head">
+          <div>
+            <strong>🔒 Родительский PIN-код</strong>
+            <div id="pin-status-text" class="hint-text">Не установлен — дети могут переключать профили и выходить из тренировки</div>
+          </div>
+        </div>
+        <div class="input-row">
+          <input id="set-pin-input" class="input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="4 цифры (напр. 1234)" />
+          <button id="save-pin-btn" class="btn btn-primary btn-sm" type="button">Сохранить</button>
+          <button id="clear-pin-btn" class="btn btn-danger-ghost btn-sm hidden" type="button">Сбросить</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Parent PIN Prompt -->
+  <div id="modal-pin" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop"></div>
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2>🔒 Введите PIN-код</h2>
+        <button class="icon-btn modal-close" type="button">✕</button>
+      </div>
+      <p id="pin-prompt-desc" class="modal-desc">Чтобы продолжить, введите 4-значный родительский PIN-код.</p>
+      <form id="pin-verify-form" class="add-word-form">
+        <input id="verify-pin-input" class="input type-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="••••" required />
+        <div id="pin-error-msg" class="pin-error hidden">Неверный PIN-код</div>
+        <button class="btn btn-primary btn-block" type="submit">Подтвердить</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Reminders -->
+  <div id="modal-reminders" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop"></div>
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2>🔔 Напоминания</h2>
+        <button class="icon-btn modal-close" type="button">✕</button>
+      </div>
+      <p class="modal-desc">Настройте ежедневное напоминание, чтобы ребёнок не забыл позаниматься и не потерял ударный режим.</p>
+      <div class="reminder-time-row">
+        <label class="field-label" for="reminder-time-input">Время напоминания:</label>
+        <input id="reminder-time-input" class="input" type="time" value="18:00" style="width:auto" />
+      </div>
+      <button id="download-ics-btn" class="btn btn-primary btn-block" type="button">📅 Добавить в Календарь iPhone (надёжно)</button>
+      <p class="hint-text" style="text-align:center;margin:0">Создаст ежедневное событие с уведомлением в Календаре iOS — работает даже когда приложение закрыто.</p>
+      <button id="enable-web-notif-btn" class="btn btn-ghost btn-block" type="button">🔔 Включить пуш-уведомления в браузере</button>
+      <div id="notif-status-msg" class="hint-text" style="text-align:center"></div>
     </div>
   </div>
 

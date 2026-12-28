@@ -6,22 +6,25 @@
   let currentDeckId = null;
   let session = null;
   let selectedAvatar = '🦁';
+  let onboardingAvatar = '🦁';
   let pendingIncomingDeck = null;
+  let pendingPinCallback = null;
 
   // Letters stage state
   let letterTarget = '';
-  let letterChars = []; // { char, id, used }
-  let letterAnswer = []; // array of { char, bankIndex } or { space: true }
+  let letterChars = [];
+  let letterAnswer = [];
 
-  // DOM helpers
   const $ = (id) => document.getElementById(id);
 
   function getActiveProfile() {
+    if (!state.profiles || state.profiles.length === 0) return null;
     return state.profiles.find((p) => p.id === state.activeProfileId) || state.profiles[0];
   }
 
   function getDeck(deckId) {
     const profile = getActiveProfile();
+    if (!profile) return null;
     return profile.decks.find((d) => d.id === deckId) || null;
   }
 
@@ -34,16 +37,19 @@
   function showView(viewId) {
     document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
     $(viewId).classList.add('active');
-    $('main-header').classList.toggle('hidden', viewId === 'view-trainer');
+    const hideHeader = viewId === 'view-trainer' || viewId === 'view-onboarding';
+    $('main-header').classList.toggle('hidden', hideHeader);
   }
 
   // Header
   function renderHeader() {
     const profile = getActiveProfile();
+    if (!profile) return;
+    Store.checkDailyStreak(profile);
     $('profile-avatar').textContent = profile.avatar;
     $('profile-name').textContent = profile.name;
     $('header-stars').textContent = profile.stars || 0;
-    $('header-streak').textContent = profile.streak || 0;
+    $('header-streak').textContent = profile.dailyStreak || 0;
   }
 
   // Install Banner (show on iOS Safari when not standalone)
@@ -58,6 +64,31 @@
   // Home View
   function renderHome() {
     const profile = getActiveProfile();
+    if (!profile) {
+      showView('view-onboarding');
+      return;
+    }
+
+    Store.checkDailyStreak(profile);
+    const doneToday = Store.isDoneToday(profile);
+    const streakDays = profile.dailyStreak || 0;
+    const streakBanner = $('streak-banner');
+    streakBanner.classList.toggle('done-today', doneToday);
+    $('streak-title').textContent = `Ударный режим: ${streakDays} ${pluralDays(streakDays)}`;
+    $('streak-sub').textContent = doneToday
+      ? 'Отлично! Сегодняшняя цель выполнена — серия сохранена!'
+      : 'Пройди тренировку сегодня, чтобы сохранить ударный режим!';
+
+    // Train all decks button
+    const totalWords = profile.decks.reduce((acc, d) => acc + d.words.length, 0);
+    const trainAllBtn = $('train-all-btn');
+    if (totalWords > 0) {
+      trainAllBtn.classList.remove('hidden');
+      $('train-all-count').textContent = `${totalWords} ${pluralWords(totalWords)}`;
+    } else {
+      trainAllBtn.classList.add('hidden');
+    }
+
     const list = $('decks-list');
     const empty = $('empty-decks');
     list.innerHTML = '';
@@ -144,6 +175,7 @@
 
   function createNewDeck() {
     const profile = getActiveProfile();
+    if (!profile) return;
     const num = profile.decks.length + 1;
     const deck = {
       id: Store.uid(),
@@ -162,7 +194,28 @@
     const deck = getDeck(deckId);
     if (!deck || deck.words.length === 0) return;
     currentDeckId = deckId;
+    beginSessionWithDeck(deck);
+  }
+
+  function startAllDecksTraining() {
+    const profile = getActiveProfile();
+    if (!profile) return;
+    const allWords = [];
+    profile.decks.forEach((d) => {
+      d.words.forEach((w) => allWords.push(w));
+    });
+    if (allWords.length === 0) return;
+    currentDeckId = '__all__';
+    beginSessionWithDeck({
+      id: '__all__',
+      title: 'Все наборы',
+      words: allWords
+    });
+  }
+
+  function beginSessionWithDeck(deck) {
     session = Trainer.createSession(deck);
+    session.combo = 0;
     $('exercise-card').classList.remove('hidden');
     $('trainer-complete').classList.add('hidden');
     showView('view-trainer');
@@ -191,7 +244,7 @@
     const pct = total > 0 ? Math.round((session.completedSteps / total) * 100) : 0;
     $('trainer-progress-fill').style.width = `${pct}%`;
     $('trainer-progress-text').textContent = `${session.completedSteps} / ${total}`;
-    $('trainer-streak').textContent = `🔥 ${getActiveProfile().streak || 0}`;
+    $('trainer-streak').textContent = `🔥 ${session.combo || 0}`;
   }
 
   function renderCurrentStage() {
@@ -314,7 +367,6 @@
         letterAnswer[emptyIdx] = { char: item.char, bankIndex };
         drawLettersUI();
 
-        // Check if all filled
         if (letterAnswer.every((s) => s !== null)) {
           const built = letterAnswer.map((s) => (s.space ? ' ' : s.char)).join('');
           const isCorrect = Trainer.normalizeAnswer(built) === Trainer.normalizeAnswer(letterTarget);
@@ -339,8 +391,8 @@
       session.correctAttempts++;
       session.completedSteps++;
       session.earnedStars++;
+      session.combo = (session.combo || 0) + 1;
       profile.stars = (profile.stars || 0) + 1;
-      profile.streak = (profile.streak || 0) + 1;
       Trainer.playTone('success');
 
       if (stage < 3) {
@@ -353,7 +405,7 @@
       }
       banner.classList.add('correct');
     } else {
-      profile.streak = 0;
+      session.combo = 0;
       Trainer.playTone('wrong');
       Trainer.speak(word.en);
       const insertAt = Math.min(session.queue.length, 2);
@@ -367,15 +419,35 @@
   }
 
   function finishSession() {
+    const profile = getActiveProfile();
+    const streakUpdated = profile ? Store.recordDailyStreak(profile) : false;
+    save();
+
     $('exercise-card').classList.add('hidden');
     $('trainer-complete').classList.remove('hidden');
     $('trainer-progress-fill').style.width = '100%';
     const accuracy = session.attempts > 0 ? Math.round((session.correctAttempts / session.attempts) * 100) : 100;
     $('complete-stars').textContent = `+${session.earnedStars}`;
     $('complete-accuracy').textContent = `${accuracy}%`;
-    $('complete-summary').textContent = `Набор «${session.deck.title}» пройден!`;
+    $('complete-summary').textContent = streakUpdated
+      ? `Набор «${session.deck.title}» пройден! 🔥 Ударный режим: ${profile.dailyStreak} ${pluralDays(profile.dailyStreak)}!`
+      : `Набор «${session.deck.title}» пройден!`;
     Trainer.launchConfetti($('confetti-canvas'));
     Trainer.playTone('success');
+  }
+
+  // Parent PIN Protection
+  function requireParentPin(reasonText, onSuccess) {
+    if (!state.parentPin) {
+      onSuccess();
+      return;
+    }
+    pendingPinCallback = onSuccess;
+    $('pin-prompt-desc').textContent = reasonText;
+    $('verify-pin-input').value = '';
+    $('pin-error-msg').classList.add('hidden');
+    $('modal-pin').classList.remove('hidden');
+    setTimeout(() => $('verify-pin-input').focus(), 80);
   }
 
   // Profiles Modal
@@ -386,24 +458,116 @@
 
     state.profiles.forEach((p) => {
       const row = document.createElement('div');
-      row.className = `profile-row ${p.id === active.id ? 'active' : ''}`;
+      row.className = `profile-row ${active && p.id === active.id ? 'active' : ''}`;
       row.innerHTML = `
         <div class="profile-row-left">
           <span style="font-size:24px">${p.avatar}</span>
           <span>${escapeHtml(p.name)}</span>
         </div>
-        <div class="profile-row-stats">⭐ ${p.stars || 0} • ${p.decks.length} наб.</div>
+        <div class="profile-row-stats">🔥 ${p.dailyStreak || 0} • ⭐ ${p.stars || 0}</div>
       `;
       row.addEventListener('click', () => {
         state.activeProfileId = p.id;
         save();
         renderHome();
+        showView('view-home');
         closeModal('modal-profiles');
       });
       list.appendChild(row);
     });
 
+    if (state.parentPin) {
+      $('pin-status-text').textContent = 'PIN-код включён — дети не могут переключать профиль или выходить из урока';
+      $('clear-pin-btn').classList.remove('hidden');
+    } else {
+      $('pin-status-text').textContent = 'Не установлен — дети могут переключать профили и выходить из тренировки';
+      $('clear-pin-btn').classList.add('hidden');
+    }
+    $('set-pin-input').value = '';
     $('modal-profiles').classList.remove('hidden');
+  }
+
+  // Reminders Modal & ICS / Web Notifications
+  function openRemindersModal() {
+    $('reminder-time-input').value = state.reminderTime || '18:00';
+    updateNotifStatusText();
+    $('modal-reminders').classList.remove('hidden');
+  }
+
+  function updateNotifStatusText() {
+    const msgEl = $('notif-status-msg');
+    if (!('Notification' in window)) {
+      msgEl.textContent = 'В этом браузере пуш-уведомления не поддерживаются — используйте кнопку «Добавить в Календарь iPhone».';
+      return;
+    }
+    if (Notification.permission === 'granted') {
+      msgEl.textContent = '✅ Уведомления в браузере разрешены.';
+    } else if (Notification.permission === 'denied') {
+      msgEl.textContent = 'Уведомления заблокированы в настройках браузера.';
+    } else {
+      msgEl.textContent = 'Нажмите кнопку выше, чтобы разрешить уведомления.';
+    }
+  }
+
+  function downloadReminderIcs(timeStr) {
+    const [hh, mm] = (timeStr || '18:00').split(':').map((x) => parseInt(x, 10));
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    const hStr = String(isNaN(hh) ? 18 : hh).padStart(2, '0');
+    const mStr = String(isNaN(mm) ? 0 : mm).padStart(2, '0');
+
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//WordQuest//DailyStreak//RU',
+      'BEGIN:VEVENT',
+      `UID:wordquest-daily-${Date.now()}@wordquest`,
+      `DTSTAMP:${y}${m}${d}T${hStr}${mStr}00`,
+      `DTSTART:${y}${m}${d}T${hStr}${mStr}00`,
+      `DTEND:${y}${m}${d}T${hStr}${mStr}00`,
+      'RRULE:FREQ=DAILY',
+      'SUMMARY:🔥 WordQuest: время учить английские слова!',
+      'DESCRIPTION:Пройди короткую тренировку, чтобы сохранить ударный режим в WordQuest.',
+      'BEGIN:VALARM',
+      'TRIGGER:-PT0M',
+      'ACTION:DISPLAY',
+      'DESCRIPTION:🔥 Пора в WordQuest, чтобы не потерять ударный режим!',
+      'END:VALARM',
+      'END:VEVENT',
+      'END:VCALENDAR'
+    ].join('\r\n');
+
+    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'wordquest-reminder.ics';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function scheduleInAppReminderCheck() {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    setInterval(() => {
+      const profile = getActiveProfile();
+      if (!profile || Store.isDoneToday(profile)) return;
+      const now = new Date();
+      const curTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      if (curTime === (state.reminderTime || '18:00')) {
+        const lastNotifKey = 'wq_last_notif_' + profile.id;
+        const today = Store.getLocalDateStr(0);
+        if (localStorage.getItem(lastNotifKey) !== today) {
+          localStorage.setItem(lastNotifKey, today);
+          new Notification('🔥 WordQuest: ударный режим!', {
+            body: `${profile.name}, пройди тренировку сегодня, чтобы не потерять серию!`
+          });
+        }
+      }
+    }, 30000);
   }
 
   // Share / Import Modal
@@ -503,9 +667,53 @@
     return 'слов';
   }
 
+  function pluralDays(n) {
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    if (mod10 === 1 && mod100 !== 11) return 'день';
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return 'дня';
+    return 'дней';
+  }
+
   // Event Bindings
   function bindEvents() {
-    $('profile-btn').addEventListener('click', openProfilesModal);
+    // Onboarding
+    document.querySelectorAll('#onboarding-avatar-picker .avatar-opt').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#onboarding-avatar-picker .avatar-opt').forEach((b) => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        onboardingAvatar = btn.dataset.avatar;
+      });
+    });
+
+    $('onboarding-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = $('onboarding-name').value.trim();
+      if (!name) return;
+      const profile = {
+        id: Store.uid(),
+        name,
+        avatar: onboardingAvatar,
+        stars: 0,
+        dailyStreak: 0,
+        lastActiveDate: null,
+        decks: []
+      };
+      state.profiles.push(profile);
+      state.activeProfileId = profile.id;
+      save();
+      renderHome();
+      showView('view-home');
+    });
+
+    $('profile-btn').addEventListener('click', () => {
+      requireParentPin('Введите PIN-код, чтобы открыть настройки профилей.', openProfilesModal);
+    });
+
+    $('reminder-btn').addEventListener('click', openRemindersModal);
+    $('streak-remind-btn').addEventListener('click', openRemindersModal);
+
+    $('train-all-btn').addEventListener('click', startAllDecksTraining);
     $('new-deck-btn').addEventListener('click', createNewDeck);
     $('empty-new-deck-btn').addEventListener('click', createNewDeck);
     $('import-btn').addEventListener('click', openImportModal);
@@ -539,13 +747,15 @@
     $('delete-deck-btn').addEventListener('click', () => {
       const deck = getDeck(currentDeckId);
       if (!deck) return;
-      if (confirm(`Удалить набор «${deck.title}»?`)) {
-        const profile = getActiveProfile();
-        profile.decks = profile.decks.filter((d) => d.id !== currentDeckId);
-        save();
-        renderHome();
-        showView('view-home');
-      }
+      requireParentPin(`Введите PIN-код, чтобы удалить набор «${deck.title}».`, () => {
+        if (confirm(`Удалить набор «${deck.title}»?`)) {
+          const profile = getActiveProfile();
+          profile.decks = profile.decks.filter((d) => d.id !== currentDeckId);
+          save();
+          renderHome();
+          showView('view-home');
+        }
+      });
     });
 
     $('tab-single-add').addEventListener('click', () => {
@@ -593,8 +803,16 @@
 
     // Trainer
     $('exit-trainer-btn').addEventListener('click', () => {
-      renderHome();
-      showView('view-home');
+      const isComplete = !$('trainer-complete').classList.contains('hidden');
+      if (isComplete) {
+        renderHome();
+        showView('view-home');
+        return;
+      }
+      requireParentPin('Введите PIN-код, чтобы выйти из незавершённой тренировки.', () => {
+        renderHome();
+        showView('view-home');
+      });
     });
 
     $('speak-btn').addEventListener('click', () => {
@@ -648,7 +866,13 @@
     });
 
     $('next-step-btn').addEventListener('click', nextExercise);
-    $('repeat-session-btn').addEventListener('click', () => startTraining(currentDeckId));
+    $('repeat-session-btn').addEventListener('click', () => {
+      if (currentDeckId === '__all__') {
+        startAllDecksTraining();
+      } else {
+        startTraining(currentDeckId);
+      }
+    });
     $('finish-session-btn').addEventListener('click', () => {
       renderHome();
       showView('view-home');
@@ -662,9 +886,9 @@
       });
     });
 
-    document.querySelectorAll('.avatar-opt').forEach((btn) => {
+    document.querySelectorAll('#avatar-picker .avatar-opt').forEach((btn) => {
       btn.addEventListener('click', () => {
-        document.querySelectorAll('.avatar-opt').forEach((b) => b.classList.remove('selected'));
+        document.querySelectorAll('#avatar-picker .avatar-opt').forEach((b) => b.classList.remove('selected'));
         btn.classList.add('selected');
         selectedAvatar = btn.dataset.avatar;
       });
@@ -679,7 +903,8 @@
         name,
         avatar: selectedAvatar,
         stars: 0,
-        streak: 0,
+        dailyStreak: 0,
+        lastActiveDate: null,
         decks: []
       };
       state.profiles.push(newProfile);
@@ -687,9 +912,76 @@
       $('new-profile-name').value = '';
       save();
       renderHome();
+      showView('view-home');
       closeModal('modal-profiles');
     });
 
+    // PIN settings & verify
+    $('save-pin-btn').addEventListener('click', () => {
+      const val = $('set-pin-input').value.trim();
+      if (!/^\d{4}$/.test(val)) {
+        alert('Введите ровно 4 цифры (например, 1234).');
+        return;
+      }
+      state.parentPin = val;
+      save();
+      openProfilesModal();
+      alert('PIN-код сохранён!');
+    });
+
+    $('clear-pin-btn').addEventListener('click', () => {
+      state.parentPin = null;
+      save();
+      openProfilesModal();
+      alert('PIN-код сброшен.');
+    });
+
+    $('pin-verify-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = $('verify-pin-input').value.trim();
+      if (val === state.parentPin) {
+        closeModal('modal-pin');
+        if (pendingPinCallback) {
+          const cb = pendingPinCallback;
+          pendingPinCallback = null;
+          cb();
+        }
+      } else {
+        $('pin-error-msg').classList.remove('hidden');
+        $('verify-pin-input').value = '';
+        $('verify-pin-input').focus();
+      }
+    });
+
+    // Reminders
+    $('reminder-time-input').addEventListener('change', (e) => {
+      state.reminderTime = e.target.value || '18:00';
+      save();
+    });
+
+    $('download-ics-btn').addEventListener('click', () => {
+      const timeVal = $('reminder-time-input').value || '18:00';
+      state.reminderTime = timeVal;
+      save();
+      downloadReminderIcs(timeVal);
+    });
+
+    $('enable-web-notif-btn').addEventListener('click', async () => {
+      if (!('Notification' in window)) {
+        updateNotifStatusText();
+        return;
+      }
+      const perm = await Notification.requestPermission();
+      updateNotifStatusText();
+      if (perm === 'granted') {
+        state.notificationsEnabled = true;
+        save();
+        new Notification('WordQuest', { body: 'Напоминания включены! Не забывайте про ударный режим 🔥' });
+        scheduleInAppReminderCheck();
+      }
+    });
+
+    // Import
     $('confirm-import-btn').addEventListener('click', () => {
       const raw = $('import-textarea').value.trim();
       if (!raw) return;
@@ -714,6 +1006,7 @@
       }
 
       const profile = getActiveProfile();
+      if (!profile) return;
       profile.decks.unshift(newDeck);
       save();
       renderHome();
@@ -724,6 +1017,7 @@
       if (!pendingIncomingDeck) return;
       const targetProfileId = $('incoming-profile-select').value;
       const profile = state.profiles.find((p) => p.id === targetProfileId) || getActiveProfile();
+      if (!profile) return;
       profile.decks.unshift({
         id: Store.uid(),
         title: pendingIncomingDeck.title,
@@ -745,8 +1039,14 @@
 
   // Init
   bindEvents();
-  renderHeader();
-  renderHome();
+  if (state.profiles.length === 0) {
+    showView('view-onboarding');
+  } else {
+    renderHeader();
+    renderHome();
+    showView('view-home');
+  }
   checkInstallBanner();
   checkIncomingUrlDeck();
+  scheduleInAppReminderCheck();
 })();

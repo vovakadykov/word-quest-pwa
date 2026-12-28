@@ -832,6 +832,96 @@ html, body {
   z-index: 200;
 }
 
+/* Onboarding */
+.onboarding-card {
+  text-align: center;
+  padding: 28px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 20px;
+}
+.onboarding-card h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 900;
+}
+
+/* Daily Streak Banner */
+.streak-card {
+  background: linear-gradient(135deg, #FFF7ED, #FFEDD5);
+  border: 1.5px solid #FED7AA;
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.streak-card.done-today {
+  background: linear-gradient(135deg, #ECFDF5, #D1FAE5);
+  border-color: #A7F3D0;
+}
+.streak-card-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.streak-fire {
+  font-size: 28px;
+  line-height: 1;
+}
+.streak-title {
+  font-weight: 800;
+  font-size: 15px;
+}
+.streak-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* Train All Decks CTA */
+.btn-all-decks {
+  background: linear-gradient(135deg, #5B5CE6, #7C3AED);
+  color: #fff;
+  padding: 14px 18px;
+  font-size: 16px;
+  justify-content: space-between;
+  box-shadow: 0 6px 18px rgba(91, 92, 230, 0.25);
+}
+.all-count-pill {
+  background: rgba(255, 255, 255, 0.22);
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+
+.stat-bell {
+  cursor: pointer;
+  padding: 6px 10px;
+}
+
+/* PIN Settings & Prompt */
+.pin-settings-box {
+  border-top: 1.5px solid var(--border);
+  padding-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pin-error {
+  color: var(--danger);
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+.reminder-time-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 @keyframes slideUp {
   from { transform: translateY(30px); opacity: 0; }
   to { transform: translateY(0); opacity: 1; }

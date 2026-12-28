@@ -868,6 +868,50 @@
       window.speechSynthesis.onvoiceschanged = populateVoiceSelect;
     }
 
+    // Backup / Restore
+    $('export-backup-btn').addEventListener('click', () => {
+      const json = JSON.stringify(state, null, 2);
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `wordquest-backup-${Store.getLocalDateStr(0)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    $('import-backup-btn').addEventListener('click', () => {
+      $('import-backup-file').click();
+    });
+
+    $('import-backup-file').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          if (!parsed || !Array.isArray(parsed.profiles)) {
+            alert('Неверный файл резервной копии.');
+            return;
+          }
+          state = parsed;
+          Store.saveState(state);
+          renderHeader();
+          renderHome();
+          showView(state.profiles.length > 0 ? 'view-home' : 'view-onboarding');
+          closeModal('modal-settings');
+          alert('Резервная копия успешно восстановлена!');
+        } catch (err) {
+          alert('Не удалось прочитать файл.');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    });
+
     $('train-all-btn').addEventListener('click', startAllDecksTraining);
     $('new-deck-btn').addEventListener('click', createNewDeck);
     $('empty-new-deck-btn').addEventListener('click', createNewDeck);
@@ -1190,6 +1234,22 @@
   // Register Service Worker
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
+  // Request persistent storage & restore from IndexedDB if localStorage was cleared
+  if (navigator.storage && navigator.storage.persist) {
+    navigator.storage.persist().catch(() => {});
+  }
+  if (state.profiles.length === 0) {
+    Store.restoreFromIDB((restored) => {
+      if (restored && restored.profiles && restored.profiles.length > 0) {
+        state = restored;
+        Store.saveState(state);
+        renderHeader();
+        renderHome();
+        showView('view-home');
+      }
+    });
   }
 
   // Init

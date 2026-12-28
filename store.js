@@ -186,12 +186,57 @@
     }
   }
 
+  function saveToIDB(state) {
+    try {
+      if (!('indexedDB' in window)) return;
+      const req = indexedDB.open('wordquest_db', 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction('kv', 'readwrite');
+        tx.objectStore('kv').put(JSON.stringify(state), STORAGE_KEY);
+      };
+    } catch (e) {}
+  }
+
+  function restoreFromIDB(callback) {
+    try {
+      if (!('indexedDB' in window)) { callback(null); return; }
+      const req = indexedDB.open('wordquest_db', 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction('kv', 'readonly');
+        const getReq = tx.objectStore('kv').get(STORAGE_KEY);
+        getReq.onsuccess = () => {
+          if (getReq.result) {
+            try {
+              const parsed = migrateState(JSON.parse(getReq.result));
+              callback(parsed);
+            } catch (e) { callback(null); }
+          } else {
+            callback(null);
+          }
+        };
+        getReq.onerror = () => callback(null);
+      };
+      req.onerror = () => callback(null);
+    } catch (e) { callback(null); }
+  }
+
   function saveState(state) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (e) {
       console.warn('Could not save state to localStorage', e);
     }
+    saveToIDB(state);
   }
 
   function encodeDeckForUrl(deck) {
@@ -263,6 +308,7 @@
     isDoneToday,
     loadState,
     saveState,
+    restoreFromIDB,
     encodeDeckForUrl,
     decodeDeckFromUrl,
     parseBulkWords

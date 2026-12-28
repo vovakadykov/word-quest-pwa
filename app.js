@@ -543,22 +543,23 @@
   }
 
   function openSettingsModal() {
+    const profile = getActiveProfile();
+    const profileBox = $('settings-profile-box');
+    if (profile) {
+      profileBox.classList.remove('hidden');
+      childSelectedAvatar = profile.avatar || '🦁';
+      $('child-name-input').value = profile.name || '';
+      document.querySelectorAll('#child-avatar-picker .avatar-opt').forEach((btn) => {
+        btn.classList.toggle('selected', btn.dataset.avatar === childSelectedAvatar);
+      });
+    } else {
+      profileBox.classList.add('hidden');
+    }
     populateVoiceSelect();
     const rate = typeof state.speechRate === 'number' ? state.speechRate : 0.9;
     $('speech-rate-range').value = rate;
     $('speech-rate-val').textContent = `${rate}x`;
     $('modal-settings').classList.remove('hidden');
-  }
-
-  function openChildCustomizeModal() {
-    const profile = getActiveProfile();
-    if (!profile) return;
-    childSelectedAvatar = profile.avatar || '🦁';
-    $('child-name-input').value = profile.name || '';
-    document.querySelectorAll('#child-avatar-picker .avatar-opt').forEach((btn) => {
-      btn.classList.toggle('selected', btn.dataset.avatar === childSelectedAvatar);
-    });
-    $('modal-child-avatar').classList.remove('hidden');
   }
 
   // Parent PIN Protection
@@ -628,10 +629,57 @@
     $('set-pin-input').value = '';
     $('github-token-input').value = state.githubToken || '';
     $('github-gist-input').value = state.githubGistId || '';
+    $('modal-exit-parent-btn').classList.toggle('hidden', !parentModeActive || state.profiles.length === 0);
     $('github-backup-status').textContent = state.lastBackupAt
       ? `Последний бэкап: ${new Date(state.lastBackupAt).toLocaleString('ru-RU')}`
-      : 'Сохраняет все аккаунты и слова в ваш секретный Gist на GitHub';
+      : 'Gist уже создан! Сохраните с телефона, чтобы видеть на компьютере.';
     $('modal-profiles').classList.remove('hidden');
+
+    // Auto-restore from GitHub Gist when opening Parent Mode on an empty device
+    if (state.profiles.length === 0 && state.githubGistId) {
+      loadFromGithubGist(true);
+    }
+  }
+
+  async function loadFromGithubGist(silent = false) {
+    const token = ($('github-token-input').value || state.githubToken || '').trim();
+    const gistId = ($('github-gist-input').value || state.githubGistId || '').trim();
+    if (!gistId) {
+      if (!silent) alert('Укажите Gist ID бэкапа.');
+      return;
+    }
+    state.githubToken = token;
+    state.githubGistId = gistId;
+    const statusEl = $('github-backup-status');
+    statusEl.textContent = '⏳ Загружаю аккаунты с GitHub...';
+    try {
+      const headers = { 'Accept': 'application/vnd.github+json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch(`https://api.github.com/gists/${gistId}`, { headers });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const file = data.files && data.files['wordquest-backup.json'];
+      if (!file || !file.content) throw new Error('Файл бэкапа не найден в Gist');
+      const parsed = JSON.parse(file.content);
+      if (!Array.isArray(parsed.profiles)) throw new Error('Неверный формат бэкапа');
+      if (parsed.profiles.length === 0) {
+        statusEl.textContent = 'ℹ️ В облачном бэкапе пока нет аккаунтов. Сначала нажмите «Сохранить на GitHub» на телефоне, где добавили профили.';
+        return;
+      }
+      state.profiles = parsed.profiles;
+      state.activeProfileId = parsed.activeProfileId || parsed.profiles[0].id;
+      if (parsed.reminderTime) state.reminderTime = parsed.reminderTime;
+      if (typeof parsed.voiceName === 'string') state.voiceName = parsed.voiceName;
+      if (typeof parsed.speechRate === 'number') state.speechRate = parsed.speechRate;
+      save();
+      renderHome();
+      openProfilesModal();
+      statusEl.textContent = '✅ Все аккаунты и слова восстановлены с GitHub!';
+    } catch (err) {
+      statusEl.textContent = silent
+        ? 'ℹ️ Не удалось автоматически загрузить с GitHub. Нажмите «Восстановить» вручную.'
+        : `❌ Ошибка загрузки: ${err.message}`;
+    }
   }
 
   // Reminders Modal & ICS / Web Notifications
@@ -861,8 +909,6 @@
       requireParentPin('Введите PIN-код родителя, чтобы управлять аккаунтами.', openProfilesModal);
     });
 
-    $('child-customize-btn').addEventListener('click', openChildCustomizeModal);
-
     document.querySelectorAll('#child-avatar-picker .avatar-opt').forEach((btn) => {
       btn.addEventListener('click', () => {
         document.querySelectorAll('#child-avatar-picker .avatar-opt').forEach((b) => b.classList.remove('selected'));
@@ -871,8 +917,7 @@
       });
     });
 
-    $('child-customize-form').addEventListener('submit', (e) => {
-      e.preventDefault();
+    $('save-child-profile-btn').addEventListener('click', () => {
       const profile = getActiveProfile();
       if (!profile) return;
       const name = $('child-name-input').value.trim();
@@ -881,11 +926,17 @@
       profile.name = name;
       save();
       renderHome();
-      closeModal('modal-child-avatar');
+      alert('Профиль обновлён!');
     });
 
     $('exit-parent-mode-btn').addEventListener('click', () => {
       parentModeActive = false;
+      renderHome();
+    });
+
+    $('modal-exit-parent-btn').addEventListener('click', () => {
+      parentModeActive = false;
+      closeModal('modal-profiles');
       renderHome();
     });
 
@@ -1237,40 +1288,7 @@
       }
     });
 
-    $('github-load-btn').addEventListener('click', async () => {
-      const token = $('github-token-input').value.trim();
-      const gistId = $('github-gist-input').value.trim();
-      if (!gistId) {
-        alert('Укажите Gist ID бэкапа.');
-        return;
-      }
-      state.githubToken = token;
-      state.githubGistId = gistId;
-      const statusEl = $('github-backup-status');
-      statusEl.textContent = '⏳ Загружаю с GitHub...';
-      try {
-        const headers = { 'Accept': 'application/vnd.github+json' };
-        if (token) headers['Authorization'] = `Bearer ${token}`;
-        const res = await fetch(`https://api.github.com/gists/${gistId}`, { headers });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        const file = data.files && data.files['wordquest-backup.json'];
-        if (!file || !file.content) throw new Error('Файл бэкапа не найден в Gist');
-        const parsed = JSON.parse(file.content);
-        if (!Array.isArray(parsed.profiles)) throw new Error('Неверный формат бэкапа');
-        state.profiles = parsed.profiles;
-        state.activeProfileId = parsed.activeProfileId || (parsed.profiles[0] && parsed.profiles[0].id) || null;
-        if (parsed.reminderTime) state.reminderTime = parsed.reminderTime;
-        if (typeof parsed.voiceName === 'string') state.voiceName = parsed.voiceName;
-        if (typeof parsed.speechRate === 'number') state.speechRate = parsed.speechRate;
-        save();
-        renderHome();
-        openProfilesModal();
-        statusEl.textContent = '✅ Все аккаунты и слова восстановлены с GitHub!';
-      } catch (err) {
-        statusEl.textContent = `❌ Ошибка загрузки: ${err.message}`;
-      }
-    });
+    $('github-load-btn').addEventListener('click', () => loadFromGithubGist(false));
 
     $('pin-verify-form').addEventListener('submit', (e) => {
       e.preventDefault();

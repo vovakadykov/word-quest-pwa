@@ -34,6 +34,7 @@ html, body {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Rounded", "Segoe UI", Roboto, sans-serif;
   line-height: 1.4;
   min-height: 100dvh;
+  overflow-x: hidden;
   overscroll-behavior-y: contain;
 }
 
@@ -62,16 +63,24 @@ html, body {
 .profile-pill {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
+  max-width: 55%;
   background: var(--surface);
   border: 1.5px solid var(--border);
   border-radius: 999px;
-  padding: 6px 14px 6px 8px;
-  font-size: 15px;
+  padding: 6px 12px 6px 8px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--text);
   cursor: pointer;
   box-shadow: var(--shadow);
+}
+
+.profile-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .profile-avatar {
@@ -510,7 +519,7 @@ html, body {
 .speak-btn:active { transform: scale(0.95); }
 
 .prompt-main {
-  font-size: 32px;
+  font-size: clamp(22px, 6.5vw, 32px);
   font-weight: 900;
   letter-spacing: -0.5px;
   word-break: break-word;
@@ -1007,49 +1016,6 @@ html, body {
   gap: 10px;
   font-size: 13px;
 }
-.speak-stage-box {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-}
-.mic-btn {
-  width: 100%;
-  padding: 20px 16px;
-  border-radius: 18px;
-  border: 2px solid var(--primary);
-  background: var(--primary-soft);
-  color: var(--primary-dark);
-  font-family: inherit;
-  font-size: 18px;
-  font-weight: 800;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-}
-.mic-btn.listening {
-  background: #FFE4E6;
-  border-color: var(--danger);
-  color: var(--danger);
-  animation: popIn 0.2s ease;
-}
-.mic-icon {
-  font-size: 36px;
-}
-.mic-heard {
-  font-size: 14px;
-  color: var(--text-muted);
-  min-height: 20px;
-  text-align: center;
-}
-.speak-skip-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-}
 
 /* PIN Settings & Prompt */
 .pin-settings-box {
@@ -1079,4 +1045,69 @@ html, body {
 @keyframes popIn {
   from { transform: scale(0.96); opacity: 0; }
   to { transform: scale(1); opacity: 1; }
+}
+
+/* Compact adaptation for smaller iPhones (SE, mini, etc.) */
+@media (max-width: 390px), (max-height: 740px) {
+  .app-shell {
+    padding: calc(8px + var(--safe-top)) 12px calc(14px + var(--safe-bottom));
+  }
+  .top-header {
+    margin-bottom: 10px;
+    gap: 6px;
+  }
+  .stats-pills {
+    gap: 5px;
+  }
+  .stat-pill {
+    padding: 5px 8px;
+    font-size: 13px;
+  }
+  .view {
+    gap: 10px;
+  }
+  .exercise-card {
+    padding: 14px 12px;
+    gap: 12px;
+    border-radius: 20px;
+  }
+  .prompt-area {
+    gap: 4px;
+  }
+  .choice-grid {
+    gap: 8px;
+  }
+  .choice-btn {
+    padding: 12px;
+    font-size: 15px;
+  }
+  .letter-slots {
+    min-height: 44px;
+    padding: 8px;
+    gap: 5px;
+  }
+  .letter-slot {
+    min-width: 32px;
+    height: 38px;
+    padding: 0 7px;
+    font-size: 17px;
+  }
+  .letter-bank {
+    gap: 6px;
+    margin-top: 10px;
+  }
+  .letter-tile {
+    min-width: 36px;
+    height: 42px;
+    padding: 0 9px;
+    font-size: 18px;
+  }
+  .type-input {
+    font-size: 18px;
+    padding: 11px;
+  }
+  .feedback-banner {
+    padding: 10px 12px;
+    gap: 8px;
+  }
 }

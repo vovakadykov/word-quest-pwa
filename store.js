@@ -130,7 +130,7 @@
       voiceName: '',
       speechRate: 0.9,
       githubToken: '',
-      githubGistId: '',
+      githubGistId: '0725a58dfbb5e364d93aa4cb48dc1079',
       lastBackupAt: null,
       defaultsCleaned: true,
       defaultsCleanedV2: true,
@@ -156,7 +156,7 @@
     if (typeof parsed.voiceName !== 'string') parsed.voiceName = '';
     if (typeof parsed.speechRate !== 'number') parsed.speechRate = 0.9;
     if (typeof parsed.githubToken !== 'string') parsed.githubToken = '';
-    if (typeof parsed.githubGistId !== 'string') parsed.githubGistId = '';
+    if (!parsed.githubGistId) parsed.githubGistId = '0725a58dfbb5e364d93aa4cb48dc1079';
     if (typeof parsed.lastBackupAt === 'undefined') parsed.lastBackupAt = null;
 
     parsed.profiles.forEach((p) => {

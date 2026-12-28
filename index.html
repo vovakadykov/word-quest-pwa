@@ -313,10 +313,11 @@
       <div class="pin-settings-box">
         <div>
           <strong>☁️ Облачный бэкап на GitHub (Gist)</strong>
-          <div id="github-backup-status" class="hint-text">Сохраняет все аккаунты и слова в ваш секретный Gist на GitHub</div>
+          <div id="github-backup-status" class="hint-text">Gist уже создан! Осталось один раз вставить токен с правом gist.</div>
         </div>
-        <input id="github-token-input" class="input" type="password" placeholder="GitHub Token (право gist) — хранится только на телефоне" autocomplete="off" />
-        <input id="github-gist-input" class="input" type="text" placeholder="Gist ID (заполнится сам при первом бэкапе)" autocomplete="off" />
+        <a class="btn btn-ghost btn-sm" href="https://github.com/settings/tokens/new?scopes=gist&amp;description=WordQuest+Backup" target="_blank" rel="noopener">🔑 Получить токен GitHub (в 1 клик)</a>
+        <input id="github-token-input" class="input" type="password" placeholder="Вставьте GitHub Token (сохранится только на телефоне)" autocomplete="off" />
+        <input id="github-gist-input" class="input" type="text" placeholder="Gist ID" autocomplete="off" />
         <div class="input-row">
           <button id="github-save-btn" class="btn btn-primary btn-sm" type="button" style="flex:1">☁️ Сохранить на GitHub</button>
           <button id="github-load-btn" class="btn btn-ghost btn-sm" type="button" style="flex:1">☁️ Восстановить</button>

@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>WordQuest — Учим английские слова</title>
+
+  <!-- PWA & iOS Safari Meta -->
+  <meta name="theme-color" content="#5B5CE6" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="WordQuest" />
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header (hidden during active training) -->
+    <header id="main-header" class="top-header">
+      <button id="profile-btn" class="profile-pill" type="button" aria-label="Сменить профиль">
+        <span id="profile-avatar" class="profile-avatar">🦁</span>
+        <span id="profile-name" class="profile-name">Профиль</span>
+        <span class="chevron">▾</span>
+      </button>
+
+      <div class="stats-pills">
+        <div class="stat-pill stat-streak" title="Серия без ошибок">
+          <span>🔥</span>
+          <span id="header-streak">0</span>
+        </div>
+        <div class="stat-pill stat-stars" title="Звёздочки">
+          <span>⭐</span>
+          <span id="header-stars">0</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- VIEW 1: Home / Decks -->
+    <main id="view-home" class="view active">
+      <div id="ios-install-banner" class="install-banner hidden">
+        <div class="install-banner-text">
+          <strong>Установи как приложение на iPhone:</strong>
+          <span>нажми «Поделиться» (квадрат со стрелкой) → «На экран "Домой"»</span>
+        </div>
+        <button id="dismiss-install-btn" class="icon-btn" type="button" aria-label="Скрыть">✕</button>
+      </div>
+
+      <section class="section-head">
+        <h1>Мои наборы слов</h1>
+        <div class="section-actions">
+          <button id="import-btn" class="btn btn-ghost btn-sm" type="button">📥 Импорт</button>
+          <button id="new-deck-btn" class="btn btn-primary btn-sm" type="button">+ Набор</button>
+        </div>
+      </section>
+
+      <div id="decks-list" class="decks-list"></div>
+
+      <div id="empty-decks" class="empty-state hidden">
+        <div class="empty-emoji">📚</div>
+        <h2>Пока нет наборов</h2>
+        <p>Создай первый набор слов на неделю — и вперёд за звёздочками!</p>
+        <button id="empty-new-deck-btn" class="btn btn-primary" type="button">+ Создать набор</button>
+      </div>
+    </main>
+
+    <!-- VIEW 2: Deck Editor -->
+    <main id="view-deck" class="view">
+      <div class="sub-header">
+        <button id="back-to-home-btn" class="btn btn-ghost btn-sm" type="button">← Назад</button>
+        <div class="sub-header-actions">
+          <button id="share-deck-btn" class="btn btn-ghost btn-sm" type="button">📤 Поделиться</button>
+          <button id="delete-deck-btn" class="btn btn-danger-ghost btn-sm" type="button">🗑</button>
+        </div>
+      </div>
+
+      <div class="deck-title-row">
+        <input id="deck-title-input" class="deck-title-input" type="text" placeholder="Название набора (например: Неделя 1)" maxlength="50" />
+        <button id="start-from-editor-btn" class="btn btn-success" type="button">▶ Учить</button>
+      </div>
+
+      <!-- Add Word Card -->
+      <section class="card add-word-card">
+        <div class="add-mode-tabs">
+          <button id="tab-single-add" class="tab-btn active" type="button">Одно слово</button>
+          <button id="tab-bulk-add" class="tab-btn" type="button">Списком</button>
+        </div>
+
+        <form id="add-word-form" class="add-word-form">
+          <div class="input-row">
+            <input
+              id="word-en-input"
+              class="input"
+              type="text"
+              placeholder="Английское слово (apple)"
+              autocapitalize="none"
+              autocorrect="off"
+              autocomplete="off"
+              spellcheck="false"
+              required
+            />
+            <input
+              id="word-ru-input"
+              class="input"
+              type="text"
+              placeholder="Перевод (яблоко)"
+              required
+            />
+          </div>
+          <button class="btn btn-primary btn-block" type="submit">+ Добавить слово</button>
+        </form>
+
+        <div id="bulk-add-box" class="bulk-add-box hidden">
+          <textarea
+            id="bulk-words-textarea"
+            class="input textarea"
+            rows="4"
+            placeholder="Вставь слова по одному на строку:&#10;cat - кот&#10;dog - собака&#10;sun - солнце"
+            autocapitalize="none"
+            autocorrect="off"
+            spellcheck="false"
+          ></textarea>
+          <button id="bulk-add-submit" class="btn btn-primary btn-block" type="button">+ Добавить список</button>
+        </div>
+      </section>
+
+      <div class="words-list-header">
+        <span id="words-count-label">Слова (0)</span>
+        <span class="hint-text">Нажми 🔊 чтобы послушать</span>
+      </div>
+      <div id="words-list" class="words-list"></div>
+    </main>
+
+    <!-- VIEW 3: Trainer (3-Stage Pipeline) -->
+    <main id="view-trainer" class="view trainer-view">
+      <div class="trainer-top">
+        <button id="exit-trainer-btn" class="icon-btn" type="button" aria-label="Выйти">✕</button>
+        <div class="progress-wrap">
+          <div class="progress-bar">
+            <div id="trainer-progress-fill" class="progress-fill" style="width: 0%"></div>
+          </div>
+          <div id="trainer-progress-text" class="progress-text">0 / 0</div>
+        </div>
+        <div class="trainer-badges">
+          <span id="trainer-streak" class="mini-badge">🔥 0</span>
+        </div>
+      </div>
+
+      <div class="stage-pill-row">
+        <span id="stage-badge" class="stage-badge">Этап 1 из 3 • Выбор перевода</span>
+      </div>
+
+      <!-- Active Exercise Card -->
+      <div id="exercise-card" class="exercise-card">
+        <div class="prompt-area">
+          <button id="speak-btn" class="speak-btn" type="button" aria-label="Озвучить слово">
+            <span class="speak-icon">🔊</span>
+            <span class="speak-label">Послушать</span>
+          </button>
+          <div id="prompt-main" class="prompt-main">apple</div>
+          <div id="prompt-sub" class="prompt-sub"></div>
+        </div>
+
+        <!-- Stage 1: 4 Options -->
+        <div id="stage-choice" class="stage-panel hidden">
+          <div id="choice-options" class="choice-grid"></div>
+        </div>
+
+        <!-- Stage 2: Scramble Letters -->
+        <div id="stage-letters" class="stage-panel hidden">
+          <div id="letter-slots" class="letter-slots"></div>
+          <div id="letter-bank" class="letter-bank"></div>
+          <div class="letters-actions">
+            <button id="letter-hint-btn" class="btn btn-ghost btn-sm" type="button">💡 Подсказка</button>
+            <button id="letter-clear-btn" class="btn btn-ghost btn-sm" type="button">↺ Очистить</button>
+          </div>
+        </div>
+
+        <!-- Stage 3: Manual Typing -->
+        <div id="stage-type" class="stage-panel hidden">
+          <form id="type-form" class="type-form">
+            <input
+              id="type-input"
+              class="input type-input"
+              type="text"
+              placeholder="Напиши слово по-английски..."
+              autocapitalize="none"
+              autocorrect="off"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <div class="type-actions">
+              <button id="type-hint-btn" class="btn btn-ghost btn-sm" type="button">💡 Первая буква</button>
+              <button class="btn btn-primary btn-lg" type="submit">Проверить</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Feedback Banner -->
+        <div id="feedback-banner" class="feedback-banner hidden">
+          <div id="feedback-text" class="feedback-text"></div>
+          <button id="next-step-btn" class="btn btn-block" type="button">Дальше →</button>
+        </div>
+      </div>
+
+      <!-- Session Complete -->
+      <div id="trainer-complete" class="complete-card hidden">
+        <div class="complete-emoji">🏆</div>
+        <h2>Отличная работа!</h2>
+        <p id="complete-summary">Все слова пройдены!</p>
+        <div class="complete-stats">
+          <div class="c-stat">
+            <span class="c-stat-val" id="complete-stars">+0</span>
+            <span class="c-stat-lbl">Звёзд</span>
+          </div>
+          <div class="c-stat">
+            <span class="c-stat-val" id="complete-accuracy">100%</span>
+            <span class="c-stat-lbl">Точность</span>
+          </div>
+        </div>
+        <div class="complete-actions">
+          <button id="repeat-session-btn" class="btn btn-primary btn-block" type="button">🔄 Повторить ещё раз</button>
+          <button id="finish-session-btn" class="btn btn-ghost btn-block" type="button">К наборам</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- MODAL: Profiles -->
+  <div id="modal-profiles" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop"></div>
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2>Профили</h2>
+        <button class="icon-btn modal-close" type="button">✕</button>
+      </div>
+      <div id="profiles-list" class="profiles-list"></div>
+      <form id="add-profile-form" class="add-profile-form">
+        <h3>Новый профиль</h3>
+        <div class="avatar-picker" id="avatar-picker">
+          <button type="button" class="avatar-opt selected" data-avatar="🦁">🦁</button>
+          <button type="button" class="avatar-opt" data-avatar="🦄">🦄</button>
+          <button type="button" class="avatar-opt" data-avatar="🦊">🦊</button>
+          <button type="button" class="avatar-opt" data-avatar="🐼">🐼</button>
+          <button type="button" class="avatar-opt" data-avatar="🚀">🚀</button>
+          <button type="button" class="avatar-opt" data-avatar="🦖">🦖</button>
+        </div>
+        <div class="input-row">
+          <input id="new-profile-name" class="input" type="text" placeholder="Имя ребёнка" maxlength="20" required />
+          <button class="btn btn-primary" type="submit">Добавить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Share / Import -->
+  <div id="modal-share" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop"></div>
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2 id="share-modal-title">Поделиться набором</h2>
+        <button class="icon-btn modal-close" type="button">✕</button>
+      </div>
+      <p id="share-modal-desc" class="modal-desc">Отправь ссылку на телефон ребёнка — набор откроется и сохранится у него.</p>
+      <div id="share-export-area" class="share-area">
+        <button id="native-share-btn" class="btn btn-primary btn-block" type="button">📤 Отправить (Telegram / WhatsApp / AirDrop)</button>
+        <button id="copy-link-btn" class="btn btn-ghost btn-block" type="button">🔗 Скопировать ссылку</button>
+        <button id="copy-text-btn" class="btn btn-ghost btn-block" type="button">📋 Скопировать списком</button>
+      </div>
+      <div id="share-import-area" class="share-area hidden">
+        <textarea id="import-textarea" class="input textarea" rows="5" placeholder="Вставь ссылку с набором или список слов:&#10;apple - яблоко&#10;book - книга"></textarea>
+        <input id="import-title-input" class="input" type="text" placeholder="Название набора (если вставляешь списком)" />
+        <button id="confirm-import-btn" class="btn btn-primary btn-block" type="button">📥 Импортировать в текущий профиль</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Incoming Shared Link -->
+  <div id="modal-incoming" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop"></div>
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2>Новый набор слов!</h2>
+        <button class="icon-btn modal-close" type="button">✕</button>
+      </div>
+      <p id="incoming-desc" class="modal-desc"></p>
+      <div id="incoming-preview" class="incoming-preview"></div>
+      <label class="field-label" for="incoming-profile-select">В какой профиль сохранить?</label>
+      <select id="incoming-profile-select" class="input"></select>
+      <button id="save-incoming-btn" class="btn btn-primary btn-block" type="button">💾 Сохранить набор</button>
+    </div>
+  </div>
+
+  <canvas id="confetti-canvas" class="confetti-canvas"></canvas>
+
+  <script defer src="./store.js"></script>
+  <script defer src="./trainer.js"></script>
+  <script defer src="./app.js"></script>
+</body>
+</html>

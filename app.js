@@ -1,0 +1,752 @@
+(function () {
+  const Store = window.WQStore;
+  const Trainer = window.WQTrainer;
+
+  let state = Store.loadState();
+  let currentDeckId = null;
+  let session = null;
+  let selectedAvatar = '🦁';
+  let pendingIncomingDeck = null;
+
+  // Letters stage state
+  let letterTarget = '';
+  let letterChars = []; // { char, id, used }
+  let letterAnswer = []; // array of { char, bankIndex } or { space: true }
+
+  // DOM helpers
+  const $ = (id) => document.getElementById(id);
+
+  function getActiveProfile() {
+    return state.profiles.find((p) => p.id === state.activeProfileId) || state.profiles[0];
+  }
+
+  function getDeck(deckId) {
+    const profile = getActiveProfile();
+    return profile.decks.find((d) => d.id === deckId) || null;
+  }
+
+  function save() {
+    Store.saveState(state);
+    renderHeader();
+  }
+
+  // Navigation
+  function showView(viewId) {
+    document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
+    $(viewId).classList.add('active');
+    $('main-header').classList.toggle('hidden', viewId === 'view-trainer');
+  }
+
+  // Header
+  function renderHeader() {
+    const profile = getActiveProfile();
+    $('profile-avatar').textContent = profile.avatar;
+    $('profile-name').textContent = profile.name;
+    $('header-stars').textContent = profile.stars || 0;
+    $('header-streak').textContent = profile.streak || 0;
+  }
+
+  // Install Banner (show on iOS Safari when not standalone)
+  function checkInstallBanner() {
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+    if (!isStandalone && !state.installDismissed && isIOS) {
+      $('ios-install-banner').classList.remove('hidden');
+    }
+  }
+
+  // Home View
+  function renderHome() {
+    const profile = getActiveProfile();
+    const list = $('decks-list');
+    const empty = $('empty-decks');
+    list.innerHTML = '';
+
+    if (profile.decks.length === 0) {
+      empty.classList.remove('hidden');
+      return;
+    }
+    empty.classList.add('hidden');
+
+    profile.decks.forEach((deck) => {
+      const total = deck.words.length;
+      const mastered = deck.words.filter((w) => w.mastered).length;
+      const pct = total > 0 ? Math.round((mastered / total) * 100) : 0;
+
+      const card = document.createElement('div');
+      card.className = 'deck-card';
+      card.innerHTML = `
+        <div class="deck-card-top">
+          <div>
+            <h3 class="deck-card-title">${escapeHtml(deck.title)}</h3>
+            <div class="deck-card-meta">${total} ${pluralWords(total)} • выучено ${mastered}</div>
+          </div>
+          <button class="btn btn-ghost btn-sm share-btn" type="button" aria-label="Поделиться">📤</button>
+        </div>
+        <div class="deck-progress-bar">
+          <div class="deck-progress-fill" style="width: ${pct}%"></div>
+        </div>
+        <div class="deck-card-actions">
+          <button class="btn btn-primary btn-play" type="button" ${total === 0 ? 'disabled' : ''}>▶ Учить</button>
+          <button class="btn btn-ghost btn-edit" type="button">✏️ Слова</button>
+        </div>
+      `;
+
+      card.querySelector('.btn-play').addEventListener('click', () => startTraining(deck.id));
+      card.querySelector('.btn-edit').addEventListener('click', () => openDeckEditor(deck.id));
+      card.querySelector('.share-btn').addEventListener('click', () => openShareModal(deck));
+      list.appendChild(card);
+    });
+  }
+
+  // Deck Editor View
+  function openDeckEditor(deckId) {
+    currentDeckId = deckId;
+    const deck = getDeck(deckId);
+    if (!deck) return;
+    $('deck-title-input').value = deck.title;
+    renderDeckWords();
+    showView('view-deck');
+  }
+
+  function renderDeckWords() {
+    const deck = getDeck(currentDeckId);
+    if (!deck) return;
+    const list = $('words-list');
+    list.innerHTML = '';
+    $('words-count-label').textContent = `Слова (${deck.words.length})`;
+    $('start-from-editor-btn').disabled = deck.words.length === 0;
+
+    deck.words.forEach((word) => {
+      const row = document.createElement('div');
+      row.className = 'word-row';
+      row.innerHTML = `
+        <button class="icon-btn speak-word-btn" type="button" aria-label="Послушать">🔊</button>
+        <div class="word-info">
+          <div class="word-en">${escapeHtml(word.en)}</div>
+          <div class="word-ru">${escapeHtml(word.ru)}</div>
+        </div>
+        <span class="word-mastery ${word.mastered ? 'mastered' : ''}">
+          ${word.mastered ? '★ Выучено' : 'В процессе'}
+        </span>
+        <button class="icon-btn del-word-btn" type="button" aria-label="Удалить">✕</button>
+      `;
+
+      row.querySelector('.speak-word-btn').addEventListener('click', () => Trainer.speak(word.en));
+      row.querySelector('.del-word-btn').addEventListener('click', () => {
+        deck.words = deck.words.filter((w) => w.id !== word.id);
+        save();
+        renderDeckWords();
+      });
+      list.appendChild(row);
+    });
+  }
+
+  function createNewDeck() {
+    const profile = getActiveProfile();
+    const num = profile.decks.length + 1;
+    const deck = {
+      id: Store.uid(),
+      title: `Набор ${num}`,
+      createdAt: Date.now(),
+      words: []
+    };
+    profile.decks.unshift(deck);
+    save();
+    openDeckEditor(deck.id);
+    setTimeout(() => $('word-en-input').focus(), 100);
+  }
+
+  // Trainer Flow
+  function startTraining(deckId) {
+    const deck = getDeck(deckId);
+    if (!deck || deck.words.length === 0) return;
+    currentDeckId = deckId;
+    session = Trainer.createSession(deck);
+    $('exercise-card').classList.remove('hidden');
+    $('trainer-complete').classList.add('hidden');
+    showView('view-trainer');
+    nextExercise();
+  }
+
+  function nextExercise() {
+    if (!session) return;
+    if (session.queue.length === 0) {
+      finishSession();
+      return;
+    }
+
+    session.locked = false;
+    session.current = session.queue.shift();
+    $('feedback-banner').classList.add('hidden');
+    $('feedback-banner').classList.remove('correct', 'wrong');
+
+    updateTrainerProgress();
+    renderCurrentStage();
+  }
+
+  function updateTrainerProgress() {
+    const remaining = session.queue.length + 1;
+    const total = session.completedSteps + remaining;
+    const pct = total > 0 ? Math.round((session.completedSteps / total) * 100) : 0;
+    $('trainer-progress-fill').style.width = `${pct}%`;
+    $('trainer-progress-text').textContent = `${session.completedSteps} / ${total}`;
+    $('trainer-streak').textContent = `🔥 ${getActiveProfile().streak || 0}`;
+  }
+
+  function renderCurrentStage() {
+    const { word, stage } = session.current;
+    $('stage-choice').classList.add('hidden');
+    $('stage-letters').classList.add('hidden');
+    $('stage-type').classList.add('hidden');
+
+    if (stage === 1) {
+      $('stage-badge').textContent = 'Этап 1 из 3 • Выбери перевод';
+      $('prompt-main').textContent = word.en;
+      $('prompt-sub').textContent = 'Выбери правильный перевод';
+      $('stage-choice').classList.remove('hidden');
+      Trainer.speak(word.en);
+      renderChoiceStage(word);
+    } else if (stage === 2) {
+      $('stage-badge').textContent = 'Этап 2 из 3 • Собери слово';
+      $('prompt-main').textContent = word.ru;
+      $('prompt-sub').textContent = 'Нажимай на буквы по порядку';
+      $('stage-letters').classList.remove('hidden');
+      Trainer.speak(word.en);
+      renderLettersStage(word);
+    } else {
+      $('stage-badge').textContent = 'Этап 3 из 3 • Напиши сам';
+      $('prompt-main').textContent = word.ru;
+      $('prompt-sub').textContent = 'Напиши перевод по-английски';
+      $('stage-type').classList.remove('hidden');
+      Trainer.speak(word.en);
+      const input = $('type-input');
+      input.value = '';
+      input.disabled = false;
+      setTimeout(() => input.focus(), 80);
+    }
+  }
+
+  function renderChoiceStage(word) {
+    const grid = $('choice-options');
+    grid.innerHTML = '';
+    const options = Trainer.buildChoiceOptions(word, session.deck.words, Store.FALLBACK_TRANSLATIONS);
+    options.forEach((opt) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'choice-btn';
+      btn.textContent = opt;
+      btn.addEventListener('click', () => {
+        if (session.locked) return;
+        const isCorrect = opt.toLowerCase() === word.ru.toLowerCase();
+        btn.classList.add(isCorrect ? 'correct' : 'wrong');
+        if (!isCorrect) {
+          Array.from(grid.children).forEach((child) => {
+            if (child.textContent.toLowerCase() === word.ru.toLowerCase()) {
+              child.classList.add('correct');
+            }
+          });
+        }
+        handleAnswer(isCorrect, word.ru);
+      });
+      grid.appendChild(btn);
+    });
+  }
+
+  function renderLettersStage(word) {
+    letterTarget = word.en.trim();
+    const nonSpace = [];
+    for (let i = 0; i < letterTarget.length; i++) {
+      if (letterTarget[i] !== ' ') {
+        nonSpace.push({ char: letterTarget[i], id: i, used: false });
+      }
+    }
+    letterChars = Trainer.shuffle(nonSpace);
+    letterAnswer = [];
+    for (let i = 0; i < letterTarget.length; i++) {
+      if (letterTarget[i] === ' ') {
+        letterAnswer.push({ space: true });
+      } else {
+        letterAnswer.push(null);
+      }
+    }
+    drawLettersUI();
+  }
+
+  function drawLettersUI() {
+    const slotsEl = $('letter-slots');
+    const bankEl = $('letter-bank');
+    slotsEl.innerHTML = '';
+    bankEl.innerHTML = '';
+
+    letterAnswer.forEach((slot, idx) => {
+      if (slot && slot.space) {
+        const sp = document.createElement('div');
+        sp.className = 'letter-slot space-slot';
+        slotsEl.appendChild(sp);
+        return;
+      }
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'letter-slot';
+      btn.textContent = slot ? slot.char : '';
+      if (slot) {
+        btn.addEventListener('click', () => {
+          if (session.locked) return;
+          letterChars[slot.bankIndex].used = false;
+          letterAnswer[idx] = null;
+          drawLettersUI();
+        });
+      }
+      slotsEl.appendChild(btn);
+    });
+
+    letterChars.forEach((item, bankIndex) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `letter-tile ${item.used ? 'used' : ''}`;
+      btn.textContent = item.char;
+      btn.addEventListener('click', () => {
+        if (session.locked || item.used) return;
+        const emptyIdx = letterAnswer.findIndex((s) => s === null);
+        if (emptyIdx === -1) return;
+        item.used = true;
+        letterAnswer[emptyIdx] = { char: item.char, bankIndex };
+        drawLettersUI();
+
+        // Check if all filled
+        if (letterAnswer.every((s) => s !== null)) {
+          const built = letterAnswer.map((s) => (s.space ? ' ' : s.char)).join('');
+          const isCorrect = Trainer.normalizeAnswer(built) === Trainer.normalizeAnswer(letterTarget);
+          handleAnswer(isCorrect, letterTarget);
+        }
+      });
+      bankEl.appendChild(btn);
+    });
+  }
+
+  function handleAnswer(isCorrect, correctText) {
+    session.locked = true;
+    session.attempts++;
+    const profile = getActiveProfile();
+    const { word, stage } = session.current;
+
+    const banner = $('feedback-banner');
+    const textEl = $('feedback-text');
+    banner.classList.remove('hidden', 'correct', 'wrong');
+
+    if (isCorrect) {
+      session.correctAttempts++;
+      session.completedSteps++;
+      session.earnedStars++;
+      profile.stars = (profile.stars || 0) + 1;
+      profile.streak = (profile.streak || 0) + 1;
+      Trainer.playTone('success');
+
+      if (stage < 3) {
+        const insertAt = Math.min(session.queue.length, 2);
+        session.queue.splice(insertAt, 0, { word, stage: stage + 1 });
+        textEl.textContent = '✨ Верно! +1 ⭐';
+      } else {
+        word.mastered = true;
+        textEl.textContent = '🌟 Отлично! Слово выучено! +1 ⭐';
+      }
+      banner.classList.add('correct');
+    } else {
+      profile.streak = 0;
+      Trainer.playTone('wrong');
+      Trainer.speak(word.en);
+      const insertAt = Math.min(session.queue.length, 2);
+      session.queue.splice(insertAt, 0, { word, stage });
+      textEl.textContent = `Правильно: «${correctText}» — повторим чуть позже!`;
+      banner.classList.add('wrong');
+    }
+
+    save();
+    updateTrainerProgress();
+  }
+
+  function finishSession() {
+    $('exercise-card').classList.add('hidden');
+    $('trainer-complete').classList.remove('hidden');
+    $('trainer-progress-fill').style.width = '100%';
+    const accuracy = session.attempts > 0 ? Math.round((session.correctAttempts / session.attempts) * 100) : 100;
+    $('complete-stars').textContent = `+${session.earnedStars}`;
+    $('complete-accuracy').textContent = `${accuracy}%`;
+    $('complete-summary').textContent = `Набор «${session.deck.title}» пройден!`;
+    Trainer.launchConfetti($('confetti-canvas'));
+    Trainer.playTone('success');
+  }
+
+  // Profiles Modal
+  function openProfilesModal() {
+    const list = $('profiles-list');
+    list.innerHTML = '';
+    const active = getActiveProfile();
+
+    state.profiles.forEach((p) => {
+      const row = document.createElement('div');
+      row.className = `profile-row ${p.id === active.id ? 'active' : ''}`;
+      row.innerHTML = `
+        <div class="profile-row-left">
+          <span style="font-size:24px">${p.avatar}</span>
+          <span>${escapeHtml(p.name)}</span>
+        </div>
+        <div class="profile-row-stats">⭐ ${p.stars || 0} • ${p.decks.length} наб.</div>
+      `;
+      row.addEventListener('click', () => {
+        state.activeProfileId = p.id;
+        save();
+        renderHome();
+        closeModal('modal-profiles');
+      });
+      list.appendChild(row);
+    });
+
+    $('modal-profiles').classList.remove('hidden');
+  }
+
+  // Share / Import Modal
+  function openShareModal(deck) {
+    $('share-modal-title').textContent = `Поделиться: ${deck.title}`;
+    $('share-modal-desc').textContent = 'Отправь ссылку на телефон ребёнка — набор откроется и сохранится у него.';
+    $('share-export-area').classList.remove('hidden');
+    $('share-import-area').classList.add('hidden');
+
+    const encoded = Store.encodeDeckForUrl(deck);
+    const shareUrl = `${window.location.origin}${window.location.pathname}#deck=${encoded}`;
+    const textList = deck.words.map((w) => `${w.en} - ${w.ru}`).join('\n');
+
+    $('native-share-btn').onclick = async () => {
+      if (navigator.share) {
+        try {
+          await navigator.share({
+            title: `Набор слов: ${deck.title}`,
+            text: `Выучи набор слов «${deck.title}» в WordQuest!`,
+            url: shareUrl
+          });
+        } catch (e) {}
+      } else {
+        copyText(shareUrl, 'Ссылка скопирована!');
+      }
+    };
+
+    $('copy-link-btn').onclick = () => copyText(shareUrl, 'Ссылка скопирована!');
+    $('copy-text-btn').onclick = () => copyText(textList, 'Список слов скопирован!');
+
+    $('modal-share').classList.remove('hidden');
+  }
+
+  function openImportModal() {
+    $('share-modal-title').textContent = 'Импорт набора слов';
+    $('share-modal-desc').textContent = 'Вставь ссылку от родителя или список слов формата «слово - перевод».';
+    $('share-export-area').classList.add('hidden');
+    $('share-import-area').classList.remove('hidden');
+    $('import-textarea').value = '';
+    $('import-title-input').value = '';
+    $('modal-share').classList.remove('hidden');
+  }
+
+  function checkIncomingUrlDeck() {
+    const hash = window.location.hash || '';
+    const match = hash.match(/deck=([A-Za-z0-9\-_]+)/);
+    if (!match) return;
+    const decoded = Store.decodeDeckFromUrl(match[1]);
+    if (!decoded || decoded.words.length === 0) return;
+
+    pendingIncomingDeck = decoded;
+    $('incoming-desc').textContent = `Набор «${decoded.title}» (${decoded.words.length} ${pluralWords(decoded.words.length)}).`;
+    $('incoming-preview').innerHTML = decoded.words
+      .map((w) => `<div><strong>${escapeHtml(w.en)}</strong> — ${escapeHtml(w.ru)}</div>`)
+      .join('');
+
+    const select = $('incoming-profile-select');
+    select.innerHTML = '';
+    state.profiles.forEach((p) => {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = `${p.avatar} ${p.name}`;
+      if (p.id === state.activeProfileId) opt.selected = true;
+      select.appendChild(opt);
+    });
+
+    $('modal-incoming').classList.remove('hidden');
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+  }
+
+  // Utilities
+  function closeModal(id) {
+    $(id).classList.add('hidden');
+  }
+
+  function copyText(text, msg) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => alert(msg)).catch(() => alert(text));
+    } else {
+      alert(text);
+    }
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function pluralWords(n) {
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    if (mod10 === 1 && mod100 !== 11) return 'слово';
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return 'слова';
+    return 'слов';
+  }
+
+  // Event Bindings
+  function bindEvents() {
+    $('profile-btn').addEventListener('click', openProfilesModal);
+    $('new-deck-btn').addEventListener('click', createNewDeck);
+    $('empty-new-deck-btn').addEventListener('click', createNewDeck);
+    $('import-btn').addEventListener('click', openImportModal);
+
+    $('dismiss-install-btn').addEventListener('click', () => {
+      state.installDismissed = true;
+      save();
+      $('ios-install-banner').classList.add('hidden');
+    });
+
+    // Deck Editor
+    $('back-to-home-btn').addEventListener('click', () => {
+      renderHome();
+      showView('view-home');
+    });
+
+    $('deck-title-input').addEventListener('input', (e) => {
+      const deck = getDeck(currentDeckId);
+      if (deck) {
+        deck.title = e.target.value.trim() || 'Без названия';
+        save();
+      }
+    });
+
+    $('start-from-editor-btn').addEventListener('click', () => startTraining(currentDeckId));
+    $('share-deck-btn').addEventListener('click', () => {
+      const deck = getDeck(currentDeckId);
+      if (deck) openShareModal(deck);
+    });
+
+    $('delete-deck-btn').addEventListener('click', () => {
+      const deck = getDeck(currentDeckId);
+      if (!deck) return;
+      if (confirm(`Удалить набор «${deck.title}»?`)) {
+        const profile = getActiveProfile();
+        profile.decks = profile.decks.filter((d) => d.id !== currentDeckId);
+        save();
+        renderHome();
+        showView('view-home');
+      }
+    });
+
+    $('tab-single-add').addEventListener('click', () => {
+      $('tab-single-add').classList.add('active');
+      $('tab-bulk-add').classList.remove('active');
+      $('add-word-form').classList.remove('hidden');
+      $('bulk-add-box').classList.add('hidden');
+    });
+
+    $('tab-bulk-add').addEventListener('click', () => {
+      $('tab-bulk-add').classList.add('active');
+      $('tab-single-add').classList.remove('active');
+      $('bulk-add-box').classList.remove('hidden');
+      $('add-word-form').classList.add('hidden');
+    });
+
+    $('add-word-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const deck = getDeck(currentDeckId);
+      if (!deck) return;
+      const en = $('word-en-input').value.trim();
+      const ru = $('word-ru-input').value.trim();
+      if (!en || !ru) return;
+      deck.words.push({ id: Store.uid(), en, ru, mastered: false });
+      $('word-en-input').value = '';
+      $('word-ru-input').value = '';
+      $('word-en-input').focus();
+      save();
+      renderDeckWords();
+    });
+
+    $('bulk-add-submit').addEventListener('click', () => {
+      const deck = getDeck(currentDeckId);
+      if (!deck) return;
+      const parsed = Store.parseBulkWords($('bulk-words-textarea').value);
+      if (parsed.length === 0) {
+        alert('Не удалось распознать слова. Пиши в формате: cat - кот');
+        return;
+      }
+      deck.words.push(...parsed);
+      $('bulk-words-textarea').value = '';
+      save();
+      renderDeckWords();
+    });
+
+    // Trainer
+    $('exit-trainer-btn').addEventListener('click', () => {
+      renderHome();
+      showView('view-home');
+    });
+
+    $('speak-btn').addEventListener('click', () => {
+      if (session && session.current) {
+        Trainer.speak(session.current.word.en);
+      }
+    });
+
+    $('letter-clear-btn').addEventListener('click', () => {
+      if (!session || session.locked) return;
+      letterChars.forEach((c) => { c.used = false; });
+      letterAnswer = letterAnswer.map((s) => (s && s.space ? s : null));
+      drawLettersUI();
+    });
+
+    $('letter-hint-btn').addEventListener('click', () => {
+      if (!session || session.locked) return;
+      const emptyIdx = letterAnswer.findIndex((s) => s === null);
+      if (emptyIdx === -1) return;
+      const neededChar = letterTarget[emptyIdx];
+      const bankIdx = letterChars.findIndex((c) => !c.used && c.char.toLowerCase() === neededChar.toLowerCase());
+      if (bankIdx === -1) return;
+      letterChars[bankIdx].used = true;
+      letterAnswer[emptyIdx] = { char: letterChars[bankIdx].char, bankIndex: bankIdx };
+      drawLettersUI();
+      if (letterAnswer.every((s) => s !== null)) {
+        const built = letterAnswer.map((s) => (s.space ? ' ' : s.char)).join('');
+        const isCorrect = Trainer.normalizeAnswer(built) === Trainer.normalizeAnswer(letterTarget);
+        handleAnswer(isCorrect, letterTarget);
+      }
+    });
+
+    $('type-hint-btn').addEventListener('click', () => {
+      if (!session || !session.current || session.locked) return;
+      const target = session.current.word.en.trim();
+      const input = $('type-input');
+      const cur = input.value;
+      const nextLen = Math.min(target.length, cur.length + 1);
+      input.value = target.slice(0, nextLen);
+      input.focus();
+    });
+
+    $('type-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!session || session.locked) return;
+      const userVal = Trainer.normalizeAnswer($('type-input').value);
+      const targetVal = Trainer.normalizeAnswer(session.current.word.en);
+      if (!userVal) return;
+      $('type-input').disabled = true;
+      handleAnswer(userVal === targetVal, session.current.word.en);
+    });
+
+    $('next-step-btn').addEventListener('click', nextExercise);
+    $('repeat-session-btn').addEventListener('click', () => startTraining(currentDeckId));
+    $('finish-session-btn').addEventListener('click', () => {
+      renderHome();
+      showView('view-home');
+    });
+
+    // Modals
+    document.querySelectorAll('.modal-close, .modal-backdrop').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        const modal = e.target.closest('.modal');
+        if (modal) modal.classList.add('hidden');
+      });
+    });
+
+    document.querySelectorAll('.avatar-opt').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.avatar-opt').forEach((b) => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        selectedAvatar = btn.dataset.avatar;
+      });
+    });
+
+    $('add-profile-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = $('new-profile-name').value.trim();
+      if (!name) return;
+      const newProfile = {
+        id: Store.uid(),
+        name,
+        avatar: selectedAvatar,
+        stars: 0,
+        streak: 0,
+        decks: []
+      };
+      state.profiles.push(newProfile);
+      state.activeProfileId = newProfile.id;
+      $('new-profile-name').value = '';
+      save();
+      renderHome();
+      closeModal('modal-profiles');
+    });
+
+    $('confirm-import-btn').addEventListener('click', () => {
+      const raw = $('import-textarea').value.trim();
+      if (!raw) return;
+      const urlMatch = raw.match(/deck=([A-Za-z0-9\-_]+)/);
+      let newDeck = null;
+      if (urlMatch) {
+        const decoded = Store.decodeDeckFromUrl(urlMatch[1]);
+        if (decoded && decoded.words.length > 0) {
+          newDeck = { id: Store.uid(), title: decoded.title, createdAt: Date.now(), words: decoded.words };
+        }
+      } else {
+        const words = Store.parseBulkWords(raw);
+        if (words.length > 0) {
+          const title = $('import-title-input').value.trim() || 'Импортированный набор';
+          newDeck = { id: Store.uid(), title, createdAt: Date.now(), words };
+        }
+      }
+
+      if (!newDeck) {
+        alert('Не удалось распознать ссылку или список слов.');
+        return;
+      }
+
+      const profile = getActiveProfile();
+      profile.decks.unshift(newDeck);
+      save();
+      renderHome();
+      closeModal('modal-share');
+    });
+
+    $('save-incoming-btn').addEventListener('click', () => {
+      if (!pendingIncomingDeck) return;
+      const targetProfileId = $('incoming-profile-select').value;
+      const profile = state.profiles.find((p) => p.id === targetProfileId) || getActiveProfile();
+      profile.decks.unshift({
+        id: Store.uid(),
+        title: pendingIncomingDeck.title,
+        createdAt: Date.now(),
+        words: pendingIncomingDeck.words
+      });
+      state.activeProfileId = profile.id;
+      pendingIncomingDeck = null;
+      save();
+      renderHome();
+      closeModal('modal-incoming');
+    });
+  }
+
+  // Register Service Worker
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
+  // Init
+  bindEvents();
+  renderHeader();
+  renderHome();
+  checkInstallBanner();
+  checkIncomingUrlDeck();
+})();

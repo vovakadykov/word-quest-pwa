@@ -1,0 +1,165 @@
+(function (global) {
+  let audioCtx = null;
+
+  function getAudioCtx() {
+    if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new Ctx();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function playTone(type) {
+    try {
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      if (type === 'success') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(523.25, now); // C5
+        osc.frequency.setValueAtTime(659.25, now + 0.08); // E5
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+        osc.start(now);
+        osc.stop(now + 0.25);
+      } else {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(240, now);
+        osc.frequency.setValueAtTime(190, now + 0.1);
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+        osc.start(now);
+        osc.stop(now + 0.25);
+      }
+    } catch (e) {}
+  }
+
+  function speak(text) {
+    try {
+      if (!('speechSynthesis' in window)) return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'en-US';
+      utter.rate = 0.9;
+      const voices = window.speechSynthesis.getVoices();
+      const enVoice = voices.find((v) => v.lang === 'en-US') || voices.find((v) => v.lang.startsWith('en'));
+      if (enVoice) utter.voice = enVoice;
+      window.speechSynthesis.speak(utter);
+    } catch (e) {}
+  }
+
+  function shuffle(arr) {
+    const copy = arr.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  function launchConfetti(canvas) {
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    const colors = ['#5B5CE6', '#34D399', '#FBBF24', '#F43F5E', '#38BDF8'];
+    const pieces = Array.from({ length: 70 }, () => ({
+      x: Math.random() * canvas.width,
+      y: Math.random() * -canvas.height * 0.4,
+      w: 8 + Math.random() * 6,
+      h: 6 + Math.random() * 6,
+      vy: 3 + Math.random() * 4,
+      vx: (Math.random() - 0.5) * 3,
+      rot: Math.random() * Math.PI * 2,
+      vr: (Math.random() - 0.5) * 0.2,
+      color: colors[Math.floor(Math.random() * colors.length)]
+    }));
+
+    let frame = 0;
+    function tick() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      let alive = false;
+      for (const p of pieces) {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.rot += p.vr;
+        if (p.y < canvas.height + 20) alive = true;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      }
+      frame++;
+      if (alive && frame < 140) {
+        requestAnimationFrame(tick);
+      } else {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+    }
+    requestAnimationFrame(tick);
+  }
+
+  function createSession(deck) {
+    const words = shuffle(deck.words);
+    const queue = words.map((word) => ({ word, stage: 1 }));
+    return {
+      deck,
+      queue,
+      current: null,
+      completedSteps: 0,
+      attempts: 0,
+      correctAttempts: 0,
+      earnedStars: 0,
+      locked: false
+    };
+  }
+
+  function buildChoiceOptions(targetWord, deckWords, fallbackList) {
+    const pool = deckWords
+      .filter((w) => w.id !== targetWord.id)
+      .map((w) => w.ru);
+
+    const uniqueDistractors = [];
+    for (const item of shuffle(pool)) {
+      if (item.toLowerCase() !== targetWord.ru.toLowerCase() && !uniqueDistractors.includes(item)) {
+        uniqueDistractors.push(item);
+      }
+      if (uniqueDistractors.length === 3) break;
+    }
+
+    if (uniqueDistractors.length < 3) {
+      for (const fb of shuffle(fallbackList)) {
+        if (fb.toLowerCase() !== targetWord.ru.toLowerCase() && !uniqueDistractors.includes(fb)) {
+          uniqueDistractors.push(fb);
+        }
+        if (uniqueDistractors.length === 3) break;
+      }
+    }
+
+    return shuffle([targetWord.ru, ...uniqueDistractors]);
+  }
+
+  function normalizeAnswer(str) {
+    return str.trim().replace(/\s+/g, ' ').toLowerCase();
+  }
+
+  global.WQTrainer = {
+    speak,
+    playTone,
+    shuffle,
+    launchConfetti,
+    createSession,
+    buildChoiceOptions,
+    normalizeAnswer
+  };
+})(window);

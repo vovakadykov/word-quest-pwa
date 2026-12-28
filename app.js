@@ -836,7 +836,7 @@
     });
 
     $('profile-btn').addEventListener('click', () => {
-      requireParentPin('Введите PIN-код родителя (по умолчанию 7777), чтобы управлять аккаунтами.', openProfilesModal);
+      requireParentPin('Введите PIN-код родителя, чтобы управлять аккаунтами.', openProfilesModal);
     });
 
     $('exit-parent-mode-btn').addEventListener('click', () => {
@@ -1124,7 +1124,7 @@
     $('save-pin-btn').addEventListener('click', () => {
       const val = $('set-pin-input').value.trim();
       if (!/^\d{4}$/.test(val)) {
-        alert('Введите ровно 4 цифры (например, 7777).');
+        alert('Введите ровно 4 цифры.');
         return;
       }
       state.parentPin = val;

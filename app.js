@@ -565,8 +565,28 @@
           <span style="font-size:24px">${p.avatar}</span>
           <span>${escapeHtml(p.name)}</span>
         </div>
-        <div class="profile-row-stats">🔥 ${p.dailyStreak || 0} • ⭐ ${p.stars || 0}</div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <div class="profile-row-stats">🔥 ${p.dailyStreak || 0} • ⭐ ${p.stars || 0}</div>
+          <button class="icon-btn del-profile-btn" type="button" title="Удалить профиль">✕</button>
+        </div>
       `;
+      row.querySelector('.del-profile-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (confirm(`Удалить профиль «${p.name}» и все его наборы?`)) {
+          state.profiles = state.profiles.filter((item) => item.id !== p.id);
+          if (state.activeProfileId === p.id) {
+            state.activeProfileId = state.profiles[0] ? state.profiles[0].id : null;
+          }
+          save();
+          if (state.profiles.length === 0) {
+            closeModal('modal-profiles');
+            showView('view-onboarding');
+          } else {
+            renderHome();
+            openProfilesModal();
+          }
+        }
+      });
       row.addEventListener('click', () => {
         state.activeProfileId = p.id;
         save();

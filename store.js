@@ -130,6 +130,7 @@
       voiceName: '',
       speechRate: 0.9,
       defaultsCleaned: true,
+      defaultsCleanedV2: true,
       profiles: []
     };
   }
@@ -139,12 +140,11 @@
       return createDefaultState();
     }
 
-    if (!parsed.defaultsCleaned) {
+    if (!parsed.defaultsCleanedV2) {
       const defaultNames = ['Старший (10 лет)', 'Младший (7 лет)'];
-      parsed.profiles = parsed.profiles.filter(
-        (p) => !(defaultNames.includes(p.name) && (p.stars || 0) === 0)
-      );
+      parsed.profiles = parsed.profiles.filter((p) => !defaultNames.includes(p.name));
       parsed.defaultsCleaned = true;
+      parsed.defaultsCleanedV2 = true;
     }
 
     if (typeof parsed.parentPin === 'undefined') parsed.parentPin = null;

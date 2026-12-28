@@ -63,6 +63,11 @@
 
     <!-- VIEW 1: Home / Decks -->
     <main id="view-home" class="view active">
+      <div id="parent-mode-banner" class="parent-banner hidden">
+        <span>🔓 <strong>Режим родителя</strong> (можно удалять и управлять аккаунтами)</span>
+        <button id="exit-parent-mode-btn" class="btn btn-ghost btn-sm" type="button">Заблокировать</button>
+      </div>
+
       <div id="ios-install-banner" class="install-banner hidden">
         <div class="install-banner-text">
           <strong>Установи как приложение на iPhone:</strong>
@@ -269,12 +274,12 @@
     </main>
   </div>
 
-  <!-- MODAL: Profiles -->
+  <!-- MODAL: Parent Mode & Profiles -->
   <div id="modal-profiles" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop"></div>
     <div class="modal-sheet">
       <div class="modal-head">
-        <h2>Профили</h2>
+        <h2>👨‍👩‍👧 Режим родителя</h2>
         <button class="icon-btn modal-close" type="button">✕</button>
       </div>
       <div id="profiles-list" class="profiles-list"></div>
@@ -296,14 +301,25 @@
       <div class="pin-settings-box">
         <div class="pin-settings-head">
           <div>
-            <strong>🔒 Родительский PIN-код</strong>
-            <div id="pin-status-text" class="hint-text">Не установлен — дети могут переключать профили и выходить из тренировки</div>
+            <strong>🔒 PIN-код родителя (по умолчанию 7777)</strong>
+            <div id="pin-status-text" class="hint-text">Защищает управление аккаунтами и удаление наборов</div>
           </div>
         </div>
         <div class="input-row">
-          <input id="set-pin-input" class="input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="4 цифры (напр. 1234)" />
-          <button id="save-pin-btn" class="btn btn-primary btn-sm" type="button">Сохранить</button>
-          <button id="clear-pin-btn" class="btn btn-danger-ghost btn-sm hidden" type="button">Сбросить</button>
+          <input id="set-pin-input" class="input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="Новый PIN (4 цифры)" />
+          <button id="save-pin-btn" class="btn btn-primary btn-sm" type="button">Сменить</button>
+        </div>
+      </div>
+      <div class="pin-settings-box">
+        <div>
+          <strong>☁️ Облачный бэкап на GitHub (Gist)</strong>
+          <div id="github-backup-status" class="hint-text">Сохраняет все аккаунты и слова в ваш секретный Gist на GitHub</div>
+        </div>
+        <input id="github-token-input" class="input" type="password" placeholder="GitHub Token (право gist) — хранится только на телефоне" autocomplete="off" />
+        <input id="github-gist-input" class="input" type="text" placeholder="Gist ID (заполнится сам при первом бэкапе)" autocomplete="off" />
+        <div class="input-row">
+          <button id="github-save-btn" class="btn btn-primary btn-sm" type="button" style="flex:1">☁️ Сохранить на GitHub</button>
+          <button id="github-load-btn" class="btn btn-ghost btn-sm" type="button" style="flex:1">☁️ Восстановить</button>
         </div>
       </div>
     </div>

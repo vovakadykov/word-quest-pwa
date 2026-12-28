@@ -9,6 +9,7 @@
   let onboardingAvatar = '🦁';
   let pendingIncomingDeck = null;
   let pendingPinCallback = null;
+  let parentModeActive = false;
   let calYear = new Date().getFullYear();
   let calMonth = new Date().getMonth();
 
@@ -72,6 +73,7 @@
 
   // Home View
   function renderHome() {
+    $('parent-mode-banner').classList.toggle('hidden', !parentModeActive);
     const profile = getActiveProfile();
     if (!profile) {
       showView('view-onboarding');
@@ -146,6 +148,7 @@
     const deck = getDeck(deckId);
     if (!deck) return;
     $('deck-title-input').value = deck.title;
+    $('delete-deck-btn').classList.toggle('hidden', !parentModeActive);
     renderDeckWords();
     showView('view-deck');
   }
@@ -170,15 +173,18 @@
         <span class="word-mastery ${word.mastered ? 'mastered' : ''}">
           ${word.mastered ? '★ Выучено' : 'В процессе'}
         </span>
-        <button class="icon-btn del-word-btn" type="button" aria-label="Удалить">✕</button>
+        ${parentModeActive ? '<button class="icon-btn del-word-btn" type="button" aria-label="Удалить">✕</button>' : ''}
       `;
 
       row.querySelector('.speak-word-btn').addEventListener('click', () => speakWord(word.en));
-      row.querySelector('.del-word-btn').addEventListener('click', () => {
-        deck.words = deck.words.filter((w) => w.id !== word.id);
-        save();
-        renderDeckWords();
-      });
+      const delBtn = row.querySelector('.del-word-btn');
+      if (delBtn) {
+        delBtn.addEventListener('click', () => {
+          deck.words = deck.words.filter((w) => w.id !== word.id);
+          save();
+          renderDeckWords();
+        });
+      }
       list.appendChild(row);
     });
   }
@@ -539,11 +545,15 @@
 
   // Parent PIN Protection
   function requireParentPin(reasonText, onSuccess) {
-    if (!state.parentPin) {
+    if (parentModeActive) {
       onSuccess();
       return;
     }
-    pendingPinCallback = onSuccess;
+    pendingPinCallback = () => {
+      parentModeActive = true;
+      renderHome();
+      onSuccess();
+    };
     $('pin-prompt-desc').textContent = reasonText;
     $('verify-pin-input').value = '';
     $('pin-error-msg').classList.add('hidden');
@@ -551,7 +561,7 @@
     setTimeout(() => $('verify-pin-input').focus(), 80);
   }
 
-  // Profiles Modal
+  // Profiles & Parent Mode Modal
   function openProfilesModal() {
     const list = $('profiles-list');
     list.innerHTML = '';
@@ -597,14 +607,12 @@
       list.appendChild(row);
     });
 
-    if (state.parentPin) {
-      $('pin-status-text').textContent = 'PIN-код включён — дети не могут переключать профиль или выходить из урока';
-      $('clear-pin-btn').classList.remove('hidden');
-    } else {
-      $('pin-status-text').textContent = 'Не установлен — дети могут переключать профили и выходить из тренировки';
-      $('clear-pin-btn').classList.add('hidden');
-    }
     $('set-pin-input').value = '';
+    $('github-token-input').value = state.githubToken || '';
+    $('github-gist-input').value = state.githubGistId || '';
+    $('github-backup-status').textContent = state.lastBackupAt
+      ? `Последний бэкап: ${new Date(state.lastBackupAt).toLocaleString('ru-RU')}`
+      : 'Сохраняет все аккаунты и слова в ваш секретный Gist на GitHub';
     $('modal-profiles').classList.remove('hidden');
   }
 
@@ -828,7 +836,12 @@
     });
 
     $('profile-btn').addEventListener('click', () => {
-      requireParentPin('Введите PIN-код, чтобы открыть настройки профилей.', openProfilesModal);
+      requireParentPin('Введите PIN-код родителя (по умолчанию 7777), чтобы управлять аккаунтами.', openProfilesModal);
+    });
+
+    $('exit-parent-mode-btn').addEventListener('click', () => {
+      parentModeActive = false;
+      renderHome();
     });
 
     $('reminder-btn').addEventListener('click', openRemindersModal);
@@ -1000,18 +1013,10 @@
       renderDeckWords();
     });
 
-    // Trainer
+    // Trainer exit: NO PIN required
     $('exit-trainer-btn').addEventListener('click', () => {
-      const isComplete = !$('trainer-complete').classList.contains('hidden');
-      if (isComplete) {
-        renderHome();
-        showView('view-home');
-        return;
-      }
-      requireParentPin('Введите PIN-код, чтобы выйти из незавершённой тренировки.', () => {
-        renderHome();
-        showView('view-home');
-      });
+      renderHome();
+      showView('view-home');
     });
 
     $('speak-btn').addEventListener('click', () => {
@@ -1119,26 +1124,114 @@
     $('save-pin-btn').addEventListener('click', () => {
       const val = $('set-pin-input').value.trim();
       if (!/^\d{4}$/.test(val)) {
-        alert('Введите ровно 4 цифры (например, 1234).');
+        alert('Введите ровно 4 цифры (например, 7777).');
         return;
       }
       state.parentPin = val;
       save();
       openProfilesModal();
-      alert('PIN-код сохранён!');
+      alert('PIN-код родителя обновлён!');
     });
 
-    $('clear-pin-btn').addEventListener('click', () => {
-      state.parentPin = null;
+    // GitHub Gist Cloud Backup & Restore
+    $('github-save-btn').addEventListener('click', async () => {
+      const token = $('github-token-input').value.trim();
+      let gistId = $('github-gist-input').value.trim();
+      if (!token) {
+        alert('Вставьте GitHub Token (с правом gist). Он сохранится только на вашем телефоне.');
+        return;
+      }
+      state.githubToken = token;
+      state.githubGistId = gistId;
       save();
-      openProfilesModal();
-      alert('PIN-код сброшен.');
+
+      const backupPayload = {
+        profiles: state.profiles,
+        activeProfileId: state.activeProfileId,
+        reminderTime: state.reminderTime,
+        voiceName: state.voiceName,
+        speechRate: state.speechRate,
+        exportedAt: new Date().toISOString()
+      };
+
+      const statusEl = $('github-backup-status');
+      statusEl.textContent = '⏳ Сохраняю на GitHub...';
+      try {
+        const endpoint = gistId
+          ? `https://api.github.com/gists/${gistId}`
+          : 'https://api.github.com/gists';
+        const method = gistId ? 'PATCH' : 'POST';
+        const res = await fetch(endpoint, {
+          method,
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Accept': 'application/vnd.github+json',
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            description: 'WordQuest Backup (profiles & word decks)',
+            public: false,
+            files: {
+              'wordquest-backup.json': {
+                content: JSON.stringify(backupPayload, null, 2)
+              }
+            }
+          })
+        });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const data = await res.json();
+        state.githubGistId = data.id;
+        state.lastBackupAt = Date.now();
+        $('github-gist-input').value = data.id;
+        save();
+        statusEl.textContent = `✅ Сохранено на GitHub! Gist ID: ${data.id}`;
+      } catch (err) {
+        statusEl.textContent = `❌ Ошибка GitHub: ${err.message}. Проверьте токен (право gist).`;
+      }
+    });
+
+    $('github-load-btn').addEventListener('click', async () => {
+      const token = $('github-token-input').value.trim();
+      const gistId = $('github-gist-input').value.trim();
+      if (!gistId) {
+        alert('Укажите Gist ID бэкапа.');
+        return;
+      }
+      state.githubToken = token;
+      state.githubGistId = gistId;
+      const statusEl = $('github-backup-status');
+      statusEl.textContent = '⏳ Загружаю с GitHub...';
+      try {
+        const headers = { 'Accept': 'application/vnd.github+json' };
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        const res = await fetch(`https://api.github.com/gists/${gistId}`, { headers });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const file = data.files && data.files['wordquest-backup.json'];
+        if (!file || !file.content) throw new Error('Файл бэкапа не найден в Gist');
+        const parsed = JSON.parse(file.content);
+        if (!Array.isArray(parsed.profiles)) throw new Error('Неверный формат бэкапа');
+        state.profiles = parsed.profiles;
+        state.activeProfileId = parsed.activeProfileId || (parsed.profiles[0] && parsed.profiles[0].id) || null;
+        if (parsed.reminderTime) state.reminderTime = parsed.reminderTime;
+        if (typeof parsed.voiceName === 'string') state.voiceName = parsed.voiceName;
+        if (typeof parsed.speechRate === 'number') state.speechRate = parsed.speechRate;
+        save();
+        renderHome();
+        openProfilesModal();
+        statusEl.textContent = '✅ Все аккаунты и слова восстановлены с GitHub!';
+      } catch (err) {
+        statusEl.textContent = `❌ Ошибка загрузки: ${err.message}`;
+      }
     });
 
     $('pin-verify-form').addEventListener('submit', (e) => {
       e.preventDefault();
       const val = $('verify-pin-input').value.trim();
-      if (val === state.parentPin) {
+      const expected = state.parentPin || '7777';
+      if (val === expected) {
         closeModal('modal-pin');
         if (pendingPinCallback) {
           const cb = pendingPinCallback;

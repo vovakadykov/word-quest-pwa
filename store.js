@@ -124,11 +124,14 @@
     return {
       activeProfileId: null,
       installDismissed: false,
-      parentPin: null,
+      parentPin: '7777',
       reminderTime: '18:00',
       notificationsEnabled: false,
       voiceName: '',
       speechRate: 0.9,
+      githubToken: '',
+      githubGistId: '',
+      lastBackupAt: null,
       defaultsCleaned: true,
       defaultsCleanedV2: true,
       profiles: []
@@ -147,11 +150,14 @@
       parsed.defaultsCleanedV2 = true;
     }
 
-    if (typeof parsed.parentPin === 'undefined') parsed.parentPin = null;
+    if (!parsed.parentPin) parsed.parentPin = '7777';
     if (!parsed.reminderTime) parsed.reminderTime = '18:00';
     if (typeof parsed.notificationsEnabled !== 'boolean') parsed.notificationsEnabled = false;
     if (typeof parsed.voiceName !== 'string') parsed.voiceName = '';
     if (typeof parsed.speechRate !== 'number') parsed.speechRate = 0.9;
+    if (typeof parsed.githubToken !== 'string') parsed.githubToken = '';
+    if (typeof parsed.githubGistId !== 'string') parsed.githubGistId = '';
+    if (typeof parsed.lastBackupAt === 'undefined') parsed.lastBackupAt = null;
 
     parsed.profiles.forEach((p) => {
       if (!Array.isArray(p.decks)) p.decks = [];

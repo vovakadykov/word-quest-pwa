@@ -995,6 +995,18 @@ html, body {
   flex-direction: column;
   gap: 6px;
 }
+.parent-banner {
+  background: var(--primary-soft);
+  border: 1.5px solid #C7D2FE;
+  color: var(--primary-dark);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
 
 /* PIN Settings & Prompt */
 .pin-settings-box {

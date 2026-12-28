@@ -152,6 +152,7 @@
       attempts: 0,
       correctAttempts: 0,
       earnedStars: 0,
+      skipSpeaking: false,
       locked: false
     };
   }
@@ -182,7 +183,41 @@
   }
 
   function normalizeAnswer(str) {
-    return str.trim().replace(/\s+/g, ' ').toLowerCase();
+    return str.trim().replace(/[.,!?;:'"()-]/g, '').replace(/\s+/g, ' ').toLowerCase();
+  }
+
+  function supportsSpeechRecognition() {
+    return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  }
+
+  function listenEnglish(onResult, onError) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      onError('Распознавание речи не поддерживается в этом браузере');
+      return null;
+    }
+    const rec = new SR();
+    rec.lang = 'en-US';
+    rec.interimResults = false;
+    rec.maxAlternatives = 3;
+    rec.onresult = (e) => {
+      const alts = [];
+      if (e.results && e.results[0]) {
+        for (let i = 0; i < e.results[0].length; i++) {
+          alts.push(e.results[0][i].transcript);
+        }
+      }
+      onResult(alts);
+    };
+    rec.onerror = (e) => {
+      onError(e.error || 'Ошибка микрофона');
+    };
+    try {
+      rec.start();
+    } catch (err) {
+      onError('Не удалось запустить микрофон');
+    }
+    return rec;
   }
 
   global.WQTrainer = {
@@ -193,6 +228,8 @@
     launchConfetti,
     createSession,
     buildChoiceOptions,
-    normalizeAnswer
+    normalizeAnswer,
+    supportsSpeechRecognition,
+    listenEnglish
   };
 })(window);

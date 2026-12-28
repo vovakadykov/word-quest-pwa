@@ -20,13 +20,14 @@
   <div id="app" class="app-shell">
     <!-- Top Header (hidden during active training) -->
     <header id="main-header" class="top-header">
-      <button id="profile-btn" class="profile-pill" type="button" aria-label="Сменить профиль">
+      <button id="profile-btn" class="profile-pill" type="button" aria-label="Режим родителя">
         <span id="profile-avatar" class="profile-avatar">🦁</span>
         <span id="profile-name" class="profile-name">Профиль</span>
-        <span class="chevron">▾</span>
+        <span class="chevron">🔒</span>
       </button>
 
       <div class="stats-pills">
+        <button id="child-customize-btn" class="stat-pill stat-bell" type="button" title="Сменить картинку">🎨</button>
         <button id="settings-btn" class="stat-pill stat-bell" type="button" title="Настройки голоса">⚙️</button>
         <button id="reminder-btn" class="stat-pill stat-bell" type="button" title="Напоминания">🔔</button>
         <button id="header-streak-pill" class="stat-pill stat-streak" type="button" title="Ударный режим (нажми для календаря)">
@@ -58,6 +59,9 @@
           <input id="onboarding-name" class="input" type="text" placeholder="Имя ребёнка (например: Аня)" maxlength="20" required />
           <button class="btn btn-primary btn-block btn-lg" type="submit">Начать →</button>
         </form>
+        <div style="border-top:1.5px solid var(--border);padding-top:12px;margin-top:4px">
+          <button id="onboarding-parent-btn" class="btn btn-ghost btn-block" type="button">👨‍👩‍👧 Я родитель (войти по PIN и восстановить)</button>
+        </div>
       </div>
     </main>
 
@@ -128,7 +132,7 @@
       </div>
 
       <!-- Add Word Card -->
-      <section class="card add-word-card">
+      <section id="add-word-card" class="card add-word-card">
         <div class="add-mode-tabs">
           <button id="tab-single-add" class="tab-btn active" type="button">Одно слово</button>
           <button id="tab-bulk-add" class="tab-btn" type="button">Списком</button>
@@ -460,6 +464,30 @@
         </div>
         <input id="import-backup-file" type="file" accept=".json,application/json" class="hidden" />
       </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Child Avatar & Nickname -->
+  <div id="modal-child-avatar" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop"></div>
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2>🎨 Мой профиль</h2>
+        <button class="icon-btn modal-close" type="button">✕</button>
+      </div>
+      <p class="modal-desc">Выбери себе картинку и имя!</p>
+      <div class="avatar-picker" id="child-avatar-picker">
+        <button type="button" class="avatar-opt" data-avatar="🦁">🦁</button>
+        <button type="button" class="avatar-opt" data-avatar="🦄">🦄</button>
+        <button type="button" class="avatar-opt" data-avatar="🦊">🦊</button>
+        <button type="button" class="avatar-opt" data-avatar="🐼">🐼</button>
+        <button type="button" class="avatar-opt" data-avatar="🚀">🚀</button>
+        <button type="button" class="avatar-opt" data-avatar="🦖">🦖</button>
+      </div>
+      <form id="child-customize-form" class="add-word-form">
+        <input id="child-name-input" class="input" type="text" placeholder="Твоё имя / никнейм" maxlength="20" required />
+        <button class="btn btn-primary btn-block" type="submit">Сохранить</button>
+      </form>
     </div>
   </div>
 

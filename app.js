@@ -10,6 +10,7 @@
   let pendingIncomingDeck = null;
   let pendingPinCallback = null;
   let parentModeActive = false;
+  let childSelectedAvatar = '🦁';
   let calYear = new Date().getFullYear();
   let calMonth = new Date().getMonth();
 
@@ -74,6 +75,9 @@
   // Home View
   function renderHome() {
     $('parent-mode-banner').classList.toggle('hidden', !parentModeActive);
+    $('new-deck-btn').classList.toggle('hidden', !parentModeActive);
+    $('import-btn').classList.toggle('hidden', !parentModeActive);
+    $('empty-new-deck-btn').classList.toggle('hidden', !parentModeActive);
     const profile = getActiveProfile();
     if (!profile) {
       showView('view-onboarding');
@@ -131,7 +135,7 @@
         </div>
         <div class="deck-card-actions">
           <button class="btn btn-primary btn-play" type="button" ${total === 0 ? 'disabled' : ''}>▶ Учить</button>
-          <button class="btn btn-ghost btn-edit" type="button">✏️ Слова</button>
+          <button class="btn btn-ghost btn-edit" type="button">${parentModeActive ? '✏️ Слова' : '📖 Слова'}</button>
         </div>
       `;
 
@@ -147,7 +151,10 @@
     currentDeckId = deckId;
     const deck = getDeck(deckId);
     if (!deck) return;
-    $('deck-title-input').value = deck.title;
+    const titleInput = $('deck-title-input');
+    titleInput.value = deck.title;
+    titleInput.readOnly = !parentModeActive;
+    $('add-word-card').classList.toggle('hidden', !parentModeActive);
     $('delete-deck-btn').classList.toggle('hidden', !parentModeActive);
     renderDeckWords();
     showView('view-deck');
@@ -543,6 +550,17 @@
     $('modal-settings').classList.remove('hidden');
   }
 
+  function openChildCustomizeModal() {
+    const profile = getActiveProfile();
+    if (!profile) return;
+    childSelectedAvatar = profile.avatar || '🦁';
+    $('child-name-input').value = profile.name || '';
+    document.querySelectorAll('#child-avatar-picker .avatar-opt').forEach((btn) => {
+      btn.classList.toggle('selected', btn.dataset.avatar === childSelectedAvatar);
+    });
+    $('modal-child-avatar').classList.remove('hidden');
+  }
+
   // Parent PIN Protection
   function requireParentPin(reasonText, onSuccess) {
     if (parentModeActive) {
@@ -835,8 +853,35 @@
       showView('view-home');
     });
 
+    $('onboarding-parent-btn').addEventListener('click', () => {
+      requireParentPin('Введите PIN-код родителя, чтобы войти и восстановить аккаунты.', openProfilesModal);
+    });
+
     $('profile-btn').addEventListener('click', () => {
       requireParentPin('Введите PIN-код родителя, чтобы управлять аккаунтами.', openProfilesModal);
+    });
+
+    $('child-customize-btn').addEventListener('click', openChildCustomizeModal);
+
+    document.querySelectorAll('#child-avatar-picker .avatar-opt').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#child-avatar-picker .avatar-opt').forEach((b) => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        childSelectedAvatar = btn.dataset.avatar;
+      });
+    });
+
+    $('child-customize-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const profile = getActiveProfile();
+      if (!profile) return;
+      const name = $('child-name-input').value.trim();
+      if (!name) return;
+      profile.avatar = childSelectedAvatar;
+      profile.name = name;
+      save();
+      renderHome();
+      closeModal('modal-child-avatar');
     });
 
     $('exit-parent-mode-btn').addEventListener('click', () => {
